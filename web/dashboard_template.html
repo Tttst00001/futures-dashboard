@@ -278,6 +278,8 @@ function candleOption(bars, marker){
           + cell("低 / 收", `${num(b[3])} / ${num(b[4])}`)
           + cell("涨跌", move)
           + cell("成交量", fmt(b[5], 0))
+          + cell("K / D", `${num(b[6])} / ${num(b[7])}`)
+          + cell("强弱值", b[9] == null ? "—" : num(b[9]))
           + `</div>`;
       }
     },
