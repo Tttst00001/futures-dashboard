@@ -252,14 +252,18 @@ function candleOption(bars, marker){
   const times = bars.map(b => b[0]);
   const ohlc = bars.map(b => [b[1], b[4], b[3], b[2]]);
   const vols = bars.map(b => ({value: b[5], itemStyle: {color: b[4] >= b[1] ? CHART.up : CHART.down, opacity: 0.55}}));
+  const line = idx => bars.map(b => b[idx]);
   const axis = index => ({type: "category", gridIndex: index, data: times, boundaryGap: true,
     axisLine: {lineStyle: {color: "#dfe4ec"}}, axisTick: {show: false}, splitLine: {show: false},
-    axisLabel: {show: index === 1, color: CHART.text, fontSize: 11, formatter: v => v.slice(5)},
-    axisPointer: {label: {show: index === 1, formatter: p => String(p.value).slice(5)}}});
+    axisLabel: {show: index === 3, color: CHART.text, fontSize: 11, formatter: v => v.slice(5)},
+    axisPointer: {label: {show: index === 3, formatter: p => String(p.value).slice(5)}}});
   const yaxis = (index, opts = {}) => Object.assign({type: "value", gridIndex: index, scale: true,
     axisLine: {show: false}, axisTick: {show: false},
     splitLine: {lineStyle: {color: CHART.grid}}, axisLabel: {color: CHART.text, fontSize: 11}}, opts);
   const grid = (top, height) => ({left: 62, right: 74, top, height, containLabel: false});
+  // 参考线只画虚线，不带刻度数字
+  const ref = values => ({silent: true, symbol: "none", lineStyle: {type: "dashed", color: "#d7dce5"},
+    label: {show: false}, data: values.map(y => ({yAxis: y}))});
   return {
     animation: false,
     axisPointer: {link: [{xAxisIndex: "all"}], lineStyle: {color: "#9aa3b2"}},
@@ -277,13 +281,15 @@ function candleOption(bars, marker){
           + `</div>`;
       }
     },
-    grid: [grid("6%", "60%"), grid("71%", "16%")],
-    xAxis: [axis(0), axis(1)],
+    grid: [grid("6%", "38%"), grid("49%", "12%"), grid("65%", "16%"), grid("84%", "11%")],
+    xAxis: [axis(0), axis(1), axis(2), axis(3)],
     yAxis: [
       yaxis(0, {axisLabel: {color: CHART.text, fontSize: 11, formatter: v => fmt(v, v > 1000 ? 0 : 2)}}),
-      yaxis(1, {splitNumber: 2, axisLabel: {color: CHART.text, fontSize: 10, formatter: v => v >= 1e4 ? (v / 1e4).toFixed(1) + "万" : v}})
+      yaxis(1, {splitNumber: 2, axisLabel: {color: CHART.text, fontSize: 10, formatter: v => v >= 1e4 ? (v / 1e4).toFixed(1) + "万" : v}}),
+      yaxis(2, {min: 0, max: 100, splitNumber: 2}),
+      yaxis(3, {min: 0, max: 100, splitNumber: 2})
     ],
-    dataZoom: [{type: "inside", xAxisIndex: [0, 1], start: 0, end: 100, zoomOnMouseWheel: true, moveOnMouseMove: false}],
+    dataZoom: [{type: "inside", xAxisIndex: [0, 1, 2, 3], start: 0, end: 100, zoomOnMouseWheel: true, moveOnMouseMove: false}],
     series: [
       {name: "KDJ底色", type: "custom", xAxisIndex: 0, yAxisIndex: 0, z: 1, silent: true,
        data: bars.map((b, i) => [i]),
@@ -309,7 +315,13 @@ function candleOption(bars, marker){
              shadowBlur: 8, shadowColor: "rgba(22,104,220,.45)"},
            data: [{coord: [marker.index, marker.high], symbolOffset: [0, -12], value: marker.close}]}
        } : {})},
-      {name: "成交量", type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: vols, barMaxWidth: 11}
+      {name: "成交量", type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: vols, barMaxWidth: 11},
+      {name: "K", type: "line", xAxisIndex: 2, yAxisIndex: 2, data: line(6), showSymbol: false, lineStyle: {width: 1.4, color: CHART.K}},
+      {name: "D", type: "line", xAxisIndex: 2, yAxisIndex: 2, data: line(7), showSymbol: false, lineStyle: {width: 1.4, color: CHART.D}},
+      {name: "kdjref", type: "line", xAxisIndex: 2, yAxisIndex: 2, data: [], markLine: ref([20, 50, 80])},
+      {name: "rsi", type: "line", xAxisIndex: 3, yAxisIndex: 3, data: line(9), showSymbol: false, lineStyle: {width: 1.6, color: CHART.RSI},
+       markArea: {silent: true, itemStyle: {color: "rgba(61,111,232,.05)"}, data: [[{yAxis: 20}, {yAxis: 80}]]},
+       markLine: ref([20, 50, 80])}
     ]
   };
 }
@@ -337,7 +349,7 @@ function renderDrawer(){
   disposeCharts();
   const s = x.signal || {};
   $("drawerTitle").textContent = x.name;
-  $("drawerSub").textContent = `${s.contract || x.symbol} · ${x.family} · 距今 ${s.cross_days == null ? "—" : s.cross_days + "天"} · 价差 ${s.spread == null ? "—" : (s.spread > 0 ? "+" : "") + num(s.spread)} · 量仓比 ${s.volume_oi_ratio == null ? "—" : fmt(s.volume_oi_ratio, 2)} · 每张卡片为蜡烛与成交量`;
+  $("drawerSub").textContent = `${s.contract || x.symbol} · ${x.family} · 距今 ${s.cross_days == null ? "—" : s.cross_days + "天"} · 价差 ${s.spread == null ? "—" : (s.spread > 0 ? "+" : "") + num(s.spread)} · 量仓比 ${s.volume_oi_ratio == null ? "—" : fmt(s.volume_oi_ratio, 2)} · 每张卡片为蜡烛、成交量与技术指标`;
   const cards = [["30分钟", s.chart_min30, s.dots_min30, null], ["1小时", s.chart_hourly, s.dots_hourly, crossMarker(s.chart_hourly, s.cross_bars_hourly)], ["日线", s.chart_daily, s.dots_daily, crossMarker(s.chart_daily, s.cross_days)]];
   $("drawerBody").innerHTML = cards.map((c, i) => `<section class="kcard"><div class="kcard-head"><span class="kcard-title">${c[0]}</span>${dots(c[2])}<span class="kcard-meta" id="kmeta${i}">—</span></div><div class="kchart" id="kchart${i}"></div></section>`).join("");
   cards.forEach((c, i) => { drawCandles($("kchart" + i), c[1], c[3]); $("kmeta" + i).textContent = chartMeta(c[1]); });
