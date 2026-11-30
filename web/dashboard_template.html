@@ -430,8 +430,10 @@ function renderSchedule(){
   el.textContent = base;
   fetch("build-info.json", {cache: "no-store"}).then(r => r.ok ? r.json() : null).then(bi => {
     if(!bi || !bi.event) return;
-    const map = {schedule: "定时任务", push: "手动推送", workflow_dispatch: "手动触发"};
-    el.textContent = base + " · 本次：" + (map[bi.event] || bi.event);
+    const map = {schedule: "定时计划", push: "推送构建", workflow_dispatch: "手动触发", ticker: "定时调度链", manual: "手动触发"};
+    const modeKey = String(bi.mode || "").split(":")[0];
+    const label = map[modeKey] || (bi.trigger && bi.trigger !== bi.event ? bi.trigger : "") || map[bi.event] || bi.event;
+    el.textContent = base + " · 本次：" + label;
     if(bi.run_number){
       window.__buildRun = String(bi.run_number);
       setInterval(() => {

@@ -8,6 +8,20 @@ snapshot_path = ROOT / "data" / "market" / "snapshot.json"
 out_path = ROOT / "build" / "build-info.json"
 
 snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+
+
+def trigger_text(mode, event):
+    """把构建来源翻译成人能看懂的触发方式；调度链与手动点击都是 workflow_dispatch，必须靠 mode 区分。"""
+    if mode.startswith("schedule"):
+        return "定时计划"
+    if mode == "ticker":
+        return "定时调度链"
+    if mode == "manual":
+        return "手动触发"
+    if mode == "push":
+        return "推送构建"
+    return {"schedule": "定时计划", "push": "推送构建", "workflow_dispatch": "手动触发"}.get(event, event or "未知")
+
 products = snapshot.get("products", [])
 status = snapshot.get("status") or {}
 errors = status.get("errors") or []
@@ -33,9 +47,7 @@ info = {
     "run_id": os.environ.get("GITHUB_RUN_ID") or "",
     "run_number": os.environ.get("GITHUB_RUN_NUMBER") or "",
     "event": os.environ.get("GITHUB_EVENT_NAME") or "",
-    "trigger": {"schedule": "定时任务", "push": "手动推送", "workflow_dispatch": "手动触发"}.get(
-        os.environ.get("GITHUB_EVENT_NAME") or "", os.environ.get("GITHUB_EVENT_NAME") or ""
-    ),
+    "trigger": trigger_text(os.environ.get("UPDATE_MODE") or "", os.environ.get("GITHUB_EVENT_NAME") or ""),
     "schedule": {
         "timezone": "Asia/Shanghai",
         "weekdays": "周一至周五",

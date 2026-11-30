@@ -46,10 +46,11 @@ def dispatch(workflow):
     env = {**os.environ, "GH_TOKEN": token}
     for attempt in range(1, 4):
         try:
-            subprocess.run(
-                ["gh", "workflow", "run", workflow, "--ref", "main", "--repo", repo],
-                check=True, env=env, timeout=120,
-            )
+            cmd = ["gh", "workflow", "run", workflow, "--ref", "main", "--repo", repo]
+            if workflow == BUILD_WORKFLOW:
+                # 标记真实来源，页面据此显示“定时调度链”而不是“手动触发”
+                cmd += ["-f", "source=ticker"]
+            subprocess.run(cmd, check=True, env=env, timeout=120)
             log(f"已触发 {workflow}（第 {attempt} 次尝试）")
             return
         except Exception as exc:  # noqa: BLE001
