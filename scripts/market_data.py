@@ -271,13 +271,19 @@ def update_market(symbols=None, force=False, max_workers=4):
     return manifest, selected
 
 
-def tail(symbol, period, bars):
+def tail(symbol, period, bars=None):
+    """取缓存尾部若干根；bars 为 None 时返回全部历史。
+
+    主力日线必须走全量：周线由日线合成，截断日线会让周K少掉开头几周，
+    KDJ(21,21,21) 的预热段被改写，方向可能直接翻反（i2701 曾因此由空翻多）。
+    """
     if not symbol:
         return []
-    return load_json(cache_path(symbol, period), [])[-bars:]
+    rows = load_json(cache_path(symbol, period), [])
+    return rows if bars is None else rows[-bars:]
 
 
-def build_raw_snapshot(products, daily_bars=300, hourly_bars=180, main_daily_bars=196, main_intraday_bars=1023):
+def build_raw_snapshot(products, daily_bars=300, hourly_bars=180, main_daily_bars=None, main_intraday_bars=1023):
     manifest = load_json(MARKET_DATA_DIR / "manifest.json", {})
     contracts = manifest.get("main_contracts") or (load_json(MARKET_DATA_DIR / "main_contract.json", {}) or {}).get("contracts", {})
     items = []

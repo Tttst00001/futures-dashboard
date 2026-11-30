@@ -79,14 +79,21 @@ def cross_bar(rows, series):
 
 
 def weekly_rows(daily_rows):
-    """日线按 ISO 自然周合成：周一开、周内高低、周五收、成交量累加、持仓取周末值。"""
-    groups = {}
+    """日线按 ISO 自然周合成：周一开、周内高低、周五收、成交量累加、持仓取周末值。
+
+    入参必须是该合约的全量日线（从挂牌首日到最新），不能截断：周K 只有 40~50 根，
+    少掉开头几周会改写 KDJ(21,21,21) 的预热段，方向直接翻反。
+    """
+    ordered = {}
     for row in daily_rows:
-        day = dt.date.fromisoformat(row["date"][:10])
+        ordered[row["date"][:10]] = row
+    groups = {}
+    for date_key, row in ordered.items():
+        day = dt.date.fromisoformat(date_key)
         groups.setdefault(day.isocalendar()[:2], []).append(row)
     out = []
     for key in sorted(groups):
-        days = groups[key]
+        days = sorted(groups[key], key=lambda item: item["date"])
         out.append(_bar(
             days[-1]["date"],
             days[0]["open"],
