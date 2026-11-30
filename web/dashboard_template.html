@@ -52,6 +52,12 @@ body.locked{overflow:hidden}
 .kcard-head{display:flex;align-items:center;gap:12px;margin-bottom:6px}.kcard-title{font-weight:700}.kcard-meta{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
 .kchart{width:100%;height:372px}.kchart svg{display:block;width:100%;height:100%}
 body.locked{overflow:hidden}
+.hero-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin:0 0 10px}
+.upd-btn{border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.12);color:#fff;border-radius:8px;padding:6px 13px;font-size:12px;font-weight:650;line-height:1.2}
+.upd-btn:hover{background:rgba(255,255,255,.2)}
+.upd-btn[disabled]{opacity:.6;cursor:progress}
+.upd-hint{font-size:11px;color:#b6c2d6}
+.upd-hint a{color:#8fb5ff;text-decoration:none}
 @media(max-width:1100px){.stats{grid-template-columns:repeat(3,1fr)}.layout,.steel-layout,.detail-layout{grid-template-columns:1fr}.chart-panel,.detail-main{border-right:0;border-bottom:1px solid var(--line)}}
 @media(max-width:700px){.hero{padding:22px 18px}.hero-inner{display:block}.hero-meta{text-align:left;margin-top:18px}.main{padding:16px 12px 30px}.nav-inner{padding:0 16px}.stats{grid-template-columns:repeat(2,1fr)}.stat{min-height:100px}.panel-head{padding:14px}.steel-strip{grid-template-columns:repeat(2,1fr);padding:12px 12px 0}.chart{height:250px}.matrix-panel{overflow:auto}}
 </style>
@@ -67,6 +73,7 @@ body.locked{overflow:hidden}
     <div class="hero-meta">
       <div class="generated">数据快照：<span id="generatedAt">__GENERATED_AT__</span></div>
       <div class="generated" id="autoUpdate">自动更新：工作日 10:05 · 11:20 · 14:20 · 15:05 · 22:05 · 23:05（17:05 更新日线）</div>
+      <div class="hero-actions"><button id="updBtn" class="upd-btn" type="button" title="拉取最新构建；若线上还没有新构建，可到 GitHub 立即重算">更新</button><span id="updHint" class="upd-hint"></span></div>
       <div class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">正在检查数据状态</span></div>
     </div>
   </div>
@@ -413,6 +420,47 @@ $("drawerClose").onclick=closeDrawer;$("drawerMask").onclick=closeDrawer;
 $("vpClose").onclick=closeVp;$("vpMask").onclick=closeVp;
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(state.vp)closeVp();else if(state.drawer)closeDrawer();}});
 let resizeTimer;window.addEventListener("resize",()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{renderSteel();renderDetail();drawerCharts.forEach(c=>c.resize());},150);});
+function cacheBustReload(){
+  const u = new URL(location.href);
+  u.searchParams.set("t", Date.now());
+  location.replace(u.toString());
+}
+function bindUpdateButton(){
+  const btn = $("updBtn"), hint = $("updHint");
+  if(!btn || !hint) return;
+  const GH = "https://github.com/Tttst00001/futures-dashboard/actions/workflows/pages.yml";
+  let polling = null, pollUntil = 0;
+  const grab = async () => {
+    try {
+      const r = await fetch("build-info.json?t=" + Date.now(), {cache: "no-store"});
+      return r.ok ? await r.json() : null;
+    } catch (e) { return null; }
+  };
+  const startPoll = () => {
+    if(polling) clearInterval(polling);
+    pollUntil = Date.now() + 15 * 60000;
+    polling = setInterval(async () => {
+      if(Date.now() > pollUntil){ clearInterval(polling); polling = null; return; }
+      const nb = await grab();
+      if(nb && nb.run_number && window.__buildRun && String(nb.run_number) !== window.__buildRun){
+        clearInterval(polling); polling = null; hint.textContent = "检测到新构建，刷新中…"; cacheBustReload();
+      }
+    }, 20000);
+  };
+  btn.addEventListener("click", async () => {
+    btn.disabled = true; btn.textContent = "检查中…"; hint.textContent = "";
+    const bi = await grab();
+    if(bi && bi.generated_at && bi.generated_at !== D.generated_at){
+      hint.textContent = "发现更新的构建，刷新中…";
+      setTimeout(cacheBustReload, 300);
+      return;
+    }
+    btn.disabled = false; btn.textContent = "更新";
+    if(!bi){ hint.textContent = "读取 build-info.json 失败，请稍后再试"; return; }
+    hint.innerHTML = `已是最新（${bi.trigger || "快照"} ${(bi.generated_at || "").replace("T", " ").slice(5, 16)}）· <a href="${GH}" target="_blank" rel="noopener">去 GitHub 立即重算</a>`;
+    startPoll();
+  });
+}
 function renderSchedule(){
   const el = $("autoUpdate"); if(!el) return;
   const times = ["10:05","11:20","14:20","15:05","17:05","22:05","23:05"];
@@ -444,7 +492,7 @@ function renderSchedule(){
     }
   }).catch(() => {});
 }
-renderOverview();renderFamilies();renderTable();renderSteel();renderDetail();renderSchedule();
+renderOverview();renderFamilies();renderTable();renderSteel();renderDetail();renderSchedule();bindUpdateButton();
 </script>
 </body>
 </html>
