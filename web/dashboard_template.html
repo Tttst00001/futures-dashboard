@@ -59,7 +59,19 @@ body.locked{overflow:hidden}
 .upd-hint{font-size:11px;color:#b6c2d6}
 .upd-hint a{color:#8fb5ff;text-decoration:none}
 @media(max-width:1100px){.stats{grid-template-columns:repeat(3,1fr)}.layout,.steel-layout,.detail-layout{grid-template-columns:1fr}.chart-panel,.detail-main{border-right:0;border-bottom:1px solid var(--line)}}
-@media(max-width:700px){.hero{padding:22px 18px}.hero-inner{display:block}.hero-meta{text-align:left;margin-top:18px}.main{padding:16px 12px 30px}.nav-inner{padding:0 16px}.stats{grid-template-columns:repeat(2,1fr)}.stat{min-height:100px}.panel-head{padding:14px}.steel-strip{grid-template-columns:repeat(2,1fr);padding:12px 12px 0}.chart{height:250px}.matrix-panel{overflow:auto}}
+@media(max-width:700px){.hero{padding:22px 18px}.hero-inner{display:block}.hero-meta{text-align:left;margin-top:18px}.main{padding:16px 12px 30px}.nav-inner{padding:0 16px}.stats{grid-template-columns:repeat(2,1fr)}.stat{min-height:100px}.panel-head{padding:14px}.steel-strip{grid-template-columns:repeat(2,1fr);padding:12px 12px 0}.chart{height:250px}.matrix-panel{overflow:auto}}.chip-row{display:inline}
+.fail-chip{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid #efd8a4;border-radius:999px;padding:2px 4px 2px 10px;margin:2px 6px 2px 0;color:#7d5a10;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fail-chip.done{background:#eefaf3;border-color:#bfe6d2;color:#12775a;padding-right:10px}
+.fail-chip.busy{background:#fffdf6;border-color:#f0dcae;color:#8a6a2a;padding-right:10px}
+.fail-chip em{font-style:normal}
+.chip-note{font-size:12px;color:#8a7440}
+.fail-chip.done .chip-note{color:#12775a}
+.chip-err{font-size:12px;color:#b3432f;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.retry-btn{border:1px solid #e0b96a;background:#fff6e2;color:#8a5b00;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:650;line-height:1.7}
+.retry-btn:hover{background:#ffeec9}
+.retry-all{border:1px solid #e0b96a;background:#fff;color:#8a5b00;border-radius:8px;padding:2px 10px;font-size:12px;font-weight:650;margin-left:2px}
+.retry-all:hover{background:#fff6e2}
+.error-foot{margin-top:6px;color:#9a7c3d}
 </style>
 </head>
 <body>
@@ -145,6 +157,180 @@ const num = v => v==null||!isFinite(v)?"—":String(Number(v.toFixed(2)));
 const dots = a => {const v=a||[];return `<span class="sig">${[0,1,2,3,4].map(i=>i<v.length?`<i class="${v[i]?"on":"off"}"></i>`:'<i class="na"></i>').join("")}</span>`;};
 const cells = (d,v) => {const flags=d||[],vols=v||[],max=Math.max(1,...vols);return `<span class="sig">${[0,1,2,3,4].map(i=>{const has=i<flags.length,state=has?(flags[i]?"on":"off"):"na",h=has&&vols[i]?Math.max(3,Math.round(vols[i]/max*15)):2;return `<span class="cell ${state}"><i></i><b style="height:${h}px"></b></span>`;}).join("")}</span>`;};
 
+/* ─────────── 失败项单独重试 ───────────
+   只针对构建时抓失败的 symbol+周期：浏览器直连新浪补抓，用与 market_indicators.py 相同的
+   KDJ(21,21,21)/RSI(10)/周线合成口径复算该品种的信号块，只影响本页显示，不写回服务器缓存。 */
+const RETRY_KEY = "dash-retry-v1";
+const PERIOD_LABEL = {"60":"60分钟","30":"30分钟","daily":"日线"};
+const SINA_URL = {
+  "60": "https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_data_=/InnerFuturesNewService.getFewMinLine?symbol={s}&type=60",
+  "30": "https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_data_=/InnerFuturesNewService.getFewMinLine?symbol={s}&type=30",
+  "daily": "https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_data_=/InnerFuturesNewService.getDailyKLine?symbol={s}"
+};
+const retryErrors = {};
+const retryBusy = new Set();
+let retryQueue = Promise.resolve();
+let retryStore = (() => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RETRY_KEY) || "null");
+    if (raw && raw.gen === D.generated_at && raw.items) return raw;
+  } catch (e) {}
+  return { gen: D.generated_at, items: {} };
+})();
+const retryKey = (symbol, period) => symbol + "|" + period;
+function saveRetryStore() { try { localStorage.setItem(RETRY_KEY, JSON.stringify(retryStore)); } catch (e) {} }
+function productForSymbol(symbol) {
+  return D.products.find(p => p.main_contract === symbol) || null;
+}
+function applyRetryRecord(rec) {
+  const p = productForSymbol(rec.symbol);
+  if (!p) return false;
+  Object.assign(p.signal, rec.patch);
+  p.signal.local_retry = Object.assign({}, p.signal.local_retry, {[rec.period]: rec.ts});
+  return true;
+}
+Object.keys(retryStore.items).forEach(k => applyRetryRecord(retryStore.items[k]));
+const hhmm = ts => new Date(ts).toLocaleTimeString("zh-CN", {hour12: false, hour: "2-digit", minute: "2-digit"});
+
+function smaEwm(values, n, m) {
+  const alpha = m / n;
+  let prev = NaN;
+  const out = new Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    const x = values[i];
+    if (!isFinite(x)) { out[i] = NaN; continue; }
+    prev = isNaN(prev) ? x : alpha * x + (1 - alpha) * prev;
+    out[i] = prev;
+  }
+  return out;
+}
+function kdjSeries(rows, n = 21, m1 = 21, m2 = 21) {
+  const len = rows.length;
+  if (len < n) return [];
+  const rsv = new Array(len).fill(NaN);
+  for (let i = n - 1; i < len; i++) {
+    let hh = -Infinity, ll = Infinity;
+    for (let k = i - n + 1; k <= i; k++) {
+      if (rows[k].high > hh) hh = rows[k].high;
+      if (rows[k].low < ll) ll = rows[k].low;
+    }
+    rsv[i] = hh === ll ? 0 : (rows[i].close - ll) / (hh - ll) * 100;
+  }
+  const K = smaEwm(rsv, m1, 1), D = smaEwm(K, m2, 1), out = [];
+  for (let i = 0; i < len; i++) {
+    if (!isFinite(K[i]) || !isFinite(D[i])) continue;
+    out.push({i, K: K[i], D: D[i], J: 3 * K[i] - 2 * D[i]});
+  }
+  return out;
+}
+function rsiSeries(rows, n = 10) {
+  const len = rows.length;
+  if (len < n + 1) return [];
+  const up = [NaN], abs = [NaN];
+  for (let i = 1; i < len; i++) {
+    const dif = rows[i].close - rows[i - 1].close;
+    up.push(dif > 0 ? dif : 0);
+    abs.push(Math.abs(dif));
+  }
+  const g = smaEwm(up, n, 1), a = smaEwm(abs, n, 1), out = [];
+  for (let i = 0; i < len; i++) {
+    if (!isFinite(g[i]) || !isFinite(a[i]) || !a[i]) continue;
+    out.push({i, RSI: g[i] / a[i] * 100});
+  }
+  return out;
+}
+const kdFlags = series => series.map(p => p.K > p.D ? 1 : 0);
+function lastCross(series) {
+  const flags = kdFlags(series);
+  for (let i = flags.length - 1; i > 0; i--) if (flags[i] !== flags[i - 1]) return flags.length - 1 - i;
+  return null;
+}
+const tailFlags = (series, count = 5) => {const f = kdFlags(series); return f.length ? f.slice(-count) : null;};
+const tailVolumes = (rows, series, count = 5) => series.slice(-count).map(point => rows[point.i].volume);
+function chartBars(rows, series, rsi, count = 80) {
+  const rsiByIndex = new Map(rsi.map(p => [p.i, p.RSI]));
+  const r2 = v => Math.round(v * 100) / 100;
+  return series.slice(-count).map(point => {
+    const row = rows[point.i], rv = rsiByIndex.get(point.i);
+    return [row.date.slice(0, 16), r2(row.open), r2(row.high), r2(row.low), r2(row.close), r2(row.volume),
+      r2(point.K), r2(point.D), r2(point.J), rv == null ? null : r2(rv)];
+  });
+}
+function hourlyPatch(rows, signal) {
+  const k = kdjSeries(rows), r = rsiSeries(rows), flags = kdFlags(k);
+  const latest = rows.length ? rows[rows.length - 1].close : null;
+  return {
+    dots_hourly: tailFlags(k),
+    vol_hourly: tailVolumes(rows, k),
+    cross_bars_hourly: lastCross(k),
+    latest_hourly: latest,
+    rsi_hourly: r.length ? r[r.length - 1].RSI : null,
+    hourly_flipped: flags.slice(-4).some((v, i, a) => i > 0 && v !== a[i - 1]),
+    spread: signal.signal_close == null || latest == null ? null : latest - signal.signal_close,
+    chart_hourly: chartBars(rows, k, r)
+  };
+}
+function min30Patch(rows) {
+  const k = kdjSeries(rows), r = rsiSeries(rows);
+  return {dots_min30: tailFlags(k), vol_min30: tailVolumes(rows, k), chart_min30: chartBars(rows, k, r)};
+}
+function sinaJsonp(symbol, period, timeout = 25000) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    let done = false;
+    window._data_ = undefined;
+    const finish = (ok, payload) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      script.remove();
+      if (ok) resolve(payload); else reject(payload);
+    };
+    const timer = setTimeout(() => finish(false, new Error("请求新浪超时")), timeout);
+    script.onload = () => {
+      const data = window._data_;
+      if (Array.isArray(data) && data.length) finish(true, data);
+      else finish(false, new Error("新浪返回格式异常"));
+    };
+    script.onerror = () => finish(false, new Error("连不上新浪行情接口"));
+    script.src = SINA_URL[period].replace("{s}", encodeURIComponent(symbol));
+    document.head.appendChild(script);
+  });
+}
+function normalizeSina(rows) {
+  return rows.map(r => ({
+    date: String(r.d),
+    open: +r.o, high: +r.h, low: +r.l, close: +r.c, volume: +r.v,
+    hold: r.p === "" || r.p == null ? null : +r.p
+  })).filter(r => isFinite(r.close)).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+}
+async function retryOne(symbol, period) {
+  const key = retryKey(symbol, period);
+  if (period === "daily") { retryErrors[key] = "日线失败由 17:05 全量构建重抓"; renderOverview(); return; }
+  if (retryBusy.has(key)) return;
+  retryBusy.add(key); delete retryErrors[key]; renderOverview();
+  try {
+    const rows = normalizeSina(await sinaJsonp(symbol, period));
+    if (rows.length < 40) throw new Error("新浪返回数据过少（" + rows.length + " 根）");
+    const product = productForSymbol(symbol);
+    if (!product) throw new Error("页面里找不到 " + symbol + " 对应品种");
+    const patch = period === "60" ? hourlyPatch(rows, product.signal) : min30Patch(rows);
+    const rec = {symbol, period, ts: Date.now(), rows: rows.length, last: rows[rows.length - 1].date, patch};
+    retryStore.items[key] = rec;
+    saveRetryStore();
+    applyRetryRecord(rec);
+  } catch (err) {
+    retryErrors[key] = (err && err.message) || String(err);
+  }
+  retryBusy.delete(key);
+  renderOverview(); renderTable(); renderDetail();
+  if (state.drawer) renderDrawer();
+}
+function retryFailed(symbol, period) {
+  retryQueue = retryQueue.then(() => retryOne(symbol, period)).catch(() => {});
+  return retryQueue;
+}
+
 function renderOverview(){
   const o=D.overview,n=Math.max(o.count,1),upPct=o.up5/n*100,downPct=o.down5/n*100;
   $("breadthRing").style.background=`conic-gradient(var(--up) 0 ${upPct}%,var(--down) ${upPct}% ${upPct+downPct}%,#dfe4ec ${upPct+downPct}% 100%)`;
@@ -157,9 +343,33 @@ function renderOverview(){
   $("coverage").innerHTML=`${o.count}<small> / ${o.total ?? 62} 品种</small>`;
   $("generatedAt").textContent=new Date(D.generated_at).toLocaleString("zh-CN",{hour12:false});
   const errors=D.status.errors||[],missing=D.missing||[],contractErrors=D.status.contract_errors||[];
-  const ok=errors.length===0&&missing.length===0&&contractErrors.length===0;
-  $("statusPill").classList.toggle("warn",!ok);$("statusText").textContent=ok?`数据完整 · ${o.count} 个品种`:`部分数据异常 · 请查看提示`;
-  if(!ok){$("errorBox").hidden=false;const parts=[];if(errors.length)parts.push(`更新失败 ${errors.length} 项：${errors.map(x=>esc(x.symbol)+" "+esc(x.period)).join("、")}`);if(contractErrors.length)parts.push(`主力合约识别失败 ${contractErrors.length} 项：${contractErrors.map(x=>esc(x.code)).join("、")}，沿用上一次结果`);if(missing.length)parts.push(`缺少日线：${missing.map(esc).join("、")}`);$("errorBox").textContent=parts.join("；")+"。页面会使用已有本地缓存，缺失项不参与评分。";}
+  const doneCount=errors.filter(e=>retryStore.items[retryKey(e.symbol,e.period)]).length;
+  const pending=errors.filter(e=>!retryStore.items[retryKey(e.symbol,e.period)]);
+  const ok=pending.length===0&&missing.length===0&&contractErrors.length===0;
+  $("statusPill").classList.toggle("warn",!ok);
+  $("statusText").textContent=ok?`数据完整 · ${o.count} 个品种${doneCount?` · 本地补全 ${doneCount} 项`:""}`:`部分数据异常 · 请查看提示`;
+  if(errors.length||missing.length||contractErrors.length){
+    $("errorBox").hidden=false;
+    const parts=[];
+    if(errors.length){
+      const chips=errors.map(e=>{
+        const key=retryKey(e.symbol,e.period),rec=retryStore.items[key],label=PERIOD_LABEL[e.period]||e.period;
+        if(rec)return `<span class="fail-chip done">${esc(e.symbol)} · ${label}<em class="chip-note">已补全 ${hhmm(rec.ts)}</em></span>`;
+        if(e.period==="daily")return `<span class="fail-chip">${esc(e.symbol)} · ${label}<em class="chip-note">等 17:05 全量构建</em></span>`;
+        if(!productForSymbol(e.symbol))return `<span class="fail-chip">${esc(e.symbol)} · ${label}<em class="chip-note">连续合约 · 等下次构建</em></span>`;
+        if(retryBusy.has(key))return `<span class="fail-chip busy">${esc(e.symbol)} · ${label}<em class="chip-note">抓取中…</em></span>`;
+        return `<span class="fail-chip">${esc(e.symbol)} · ${label}<button class="retry-btn" type="button" data-retry="${esc(key)}">重试</button>${retryErrors[key]?`<em class="chip-err">${esc(retryErrors[key])}</em>`:""}</span>`;
+      }).join("");
+      const head=pending.length?`更新失败 ${pending.length} 项${doneCount?`（另有 ${doneCount} 项已本地补全）`:""}：`:`更新失败 ${errors.length} 项，已全部本地补全：`;
+      const canRetry=pending.filter(e=>e.period!=="daily"&&productForSymbol(e.symbol)).length;
+      parts.push(`${head}<span class="chip-row">${chips}</span>${canRetry>1?'<button class="retry-all" type="button" id="retryAll">全部重试</button>':""}`);
+    }
+    if(contractErrors.length)parts.push(`主力合约识别失败 ${contractErrors.length} 项：${contractErrors.map(x=>esc(x.code)).join("、")}，沿用上一次结果`);
+    if(missing.length)parts.push(`缺少日线：${missing.map(esc).join("、")}`);
+    $("errorBox").innerHTML=parts.join("<br>")+'<div class="error-foot">页面会使用已有本地缓存，缺失项不参与评分。「重试」用浏览器直连新浪只补这一项，写不回服务器缓存，下次构建仍会自行重抓。</div>';
+    $("errorBox").querySelectorAll("[data-retry]").forEach(b=>b.onclick=()=>{const [s,p]=b.dataset.retry.split("|");retryFailed(s,p);});
+    const retryAll=$("retryAll");if(retryAll)retryAll.onclick=()=>pending.filter(e=>e.period!=="daily"&&productForSymbol(e.symbol)).forEach(e=>retryFailed(e.symbol,e.period));
+  }
 }
 
 function renderFamilies(){

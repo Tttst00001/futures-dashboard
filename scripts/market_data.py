@@ -155,6 +155,18 @@ def update_main_contracts(products=None, force=False, max_workers=4, ref_date=No
                     contracts[product["code"]] = future.result()
                 except Exception as exc:
                     errors.append({"code": product["code"], "error": str(exc)})
+        if errors:
+            # 换月识别失败多是单次请求抖动：只把失败的品种再跑一遍
+            time.sleep(2)
+            for item in list(errors):
+                product = next((p for p in selected if p["code"] == item["code"]), None)
+                if product is None:
+                    continue
+                try:
+                    contracts[product["code"]] = discover_main_contract(product, ref_date)
+                    errors.remove(item)
+                except Exception as exc:
+                    item["error"] = str(exc)
         atomic_json(path, {"generated_at": now_iso(), "ref_date": str(ref_date), "contracts": contracts})
     return contracts, errors
 
@@ -200,6 +212,20 @@ def update_one(symbol, period, force=False):
         }
 
 
+RETRY_PASSES = 2   # 抓取失败后单独补抓的轮数：只重试失败项，不动已成功的缓存
+
+
+def run_jobs(jobs, force, max_workers):
+    results = []
+    if not jobs:
+        return results
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = [pool.submit(update_one, symbol, period, force) for symbol, period in jobs]
+        for future in concurrent.futures.as_completed(futures):
+            results.append(future.result())
+    return results
+
+
 def update_market(symbols=None, force=False, max_workers=4):
     selected = [p for p in PRODUCTS if symbols is None or p["symbol"] in symbols or p["code"] in symbols]
     missing = set(symbols or []) - {p["symbol"] for p in selected} - {p["code"] for p in selected}
@@ -214,11 +240,16 @@ def update_market(symbols=None, force=False, max_workers=4):
         main = contracts.get(product["code"])
         if main:
             jobs.extend([(main, "daily"), (main, "60"), (main, "30")])
-    results = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futures = [pool.submit(update_one, symbol, period, force) for symbol, period in jobs]
-        for future in concurrent.futures.as_completed(futures):
-            results.append(future.result())
+    results = run_jobs(jobs, force, max_workers)
+    for attempt in range(1, RETRY_PASSES + 1):
+        failed = sorted({(r["symbol"], r["period"]) for r in results if r["status"] in ("stale", "error")})
+        if not failed:
+            break
+        time.sleep(2.0 * attempt)
+        retried = run_jobs(failed, True, min(max_workers, len(failed)) or 1)
+        by_key = {(r["symbol"], r["period"]): r for r in results}
+        by_key.update({(r["symbol"], r["period"]): r for r in retried})
+        results = list(by_key.values())
     manifest = load_json(MARKET_DATA_DIR / "manifest.json", {"entries": {}, "errors": []})
     entries = manifest.setdefault("entries", {})
     errors = []
