@@ -4,7 +4,7 @@ import sys
 
 import numpy as np
 
-from MyTT import KDJ, RSI
+from MyTT import RSI
 
 KDJ_N = 21
 KDJ_M1 = 21
@@ -25,19 +25,36 @@ def _closes_to_rows(closes, spread=0.0):
     return rows
 
 
-def kdj(rows, n=KDJ_N, m1=KDJ_M1, m2=KDJ_M2):
-    """KDJ_TDX 口径：RSV 走 SMA(RSV,m1,1)、K 走 SMA(K,m2,1)。返回 [{i,date,K,D,J}]，跳过 RSV 未成熟的根。"""
+KDJ_SEED = 50.0
+
+
+def kdj(rows, n=KDJ_N, m1=KDJ_M1, m2=KDJ_M2, seed=KDJ_SEED):
+    """KDJ_TDX 口径：RSV 走 SMA(RSV,m1,1)、K 走 SMA(K,m2,1)，K/D 初值取 50。
+
+    初值必须是 50：周K 只有 45 根，RSV 从第 21 根才开始出值，K/D 要跑十几根才收敛，
+    用首根 RSV 当种子会让方向随样本抖动（i2701/sf2701/sm2701 曾因此判反）。
+    返回 [{i,date,K,D,J}]，跳过 RSV 未成熟的根。
+    """
     if len(rows) < n:
         return []
     close = np.array([row["close"] for row in rows], dtype=float)
     high = np.array([row["high"] for row in rows], dtype=float)
     low = np.array([row["low"] for row in rows], dtype=float)
-    k, d, j = KDJ(close, high, low, n, m1, m2)
+    k = np.full(len(close), np.nan)
+    d = np.full(len(close), np.nan)
+    prev_k = prev_d = float(seed)
+    for i in range(n - 1, len(close)):
+        hh = high[i - n + 1:i + 1].max()
+        ll = low[i - n + 1:i + 1].min()
+        rsv = 50.0 if hh == ll else (close[i] - ll) / (hh - ll) * 100.0
+        prev_k = (rsv + (m1 - 1) * prev_k) / m1
+        prev_d = (prev_k + (m2 - 1) * prev_d) / m2
+        k[i], d[i] = prev_k, prev_d
     out = []
     for i, row in enumerate(rows):
-        if not (math.isfinite(k[i]) and math.isfinite(d[i]) and math.isfinite(j[i])):
+        if not (math.isfinite(k[i]) and math.isfinite(d[i])):
             continue
-        out.append({"i": i, "date": row["date"], "K": float(k[i]), "D": float(d[i]), "J": float(j[i])})
+        out.append({"i": i, "date": row["date"], "K": float(k[i]), "D": float(d[i]), "J": float(3 * k[i] - 2 * d[i])})
     return out
 
 

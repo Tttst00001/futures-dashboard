@@ -355,7 +355,8 @@ def signal_metrics(item):
     kdj_daily = kdj(daily)
     kdj_hourly = kdj(hourly)
     kdj_min30 = kdj(item["main_min30"])
-    weekly = weekly_rows(daily)
+    weekly_input = daily
+    weekly = weekly_rows(weekly_input)
     kdj_weekly = kdj(weekly) if len(weekly) >= MIN_WEEKS else []
     cross_index = cross_bar(daily, kdj_daily)
     signal_close = daily[cross_index]["close"] if cross_index is not None else None
@@ -378,7 +379,9 @@ def signal_metrics(item):
         "bars_weekly": len(weekly),
         "weekly_kdj_bars": len(kdj_weekly),
         "weekly_span": [weekly[0]["date"], weekly[-1]["date"]] if weekly else None,
-        "weekly_daily_span": [daily[0]["date"], daily[-1]["date"]] if daily else None,
+        "weekly_symbol": item.get("main_contract") or item["symbol"],
+        "weekly_daily_bars": len(weekly_input),
+        "weekly_daily_span": [weekly_input[0]["date"], weekly_input[-1]["date"]] if weekly_input else None,
         "avg_volume21": avg_volume21,
         "volume_oi_ratio": volume_oi_ratio,
         "dots_daily": tail_flags(kdj_daily),
