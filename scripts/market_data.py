@@ -112,17 +112,28 @@ def candidate_symbols(code, ref_date, window=MAIN_MONTH_WINDOW):
     return out
 
 
-def pick_by_volume(rows_by_symbol):
-    """主力 = 候选里最新一日成交量最大的合约。不用多日累计：旧合约在换月期靠清仓刷量，累计窗口会把它顶成主力。"""
-    best = None
-    best_volume = -1.0
+def pick_by_open_interest(rows_by_symbol, tie_ratio=0.15):
+    """主力 = 最新一日持仓量最大的合约；前两名持仓接近（差值小于 tie_ratio）时取成交量更大者。
+
+    不用单日成交量作主判据：换月期旧合约靠清仓刷量，成交量会短暂虚高——RB2701 在 11-30
+    冲到 749,572 手，次日腰斩到 362,706 手，足以把旧合约顶成主力，导致换月滞后一整天。
+    持仓量是"资金还在不在场内"的直接度量，换月时随仓位迁移单调下降，刷量干扰不到它。
+    """
+    scored = []
     for symbol, rows in rows_by_symbol.items():
         if not rows:
             continue
-        volume = rows[-1]["volume"]
-        if volume > best_volume:
-            best, best_volume = symbol, volume
-    return best
+        last = rows[-1]
+        scored.append((symbol, float(last.get("hold") or 0.0), float(last.get("volume") or 0.0)))
+    if not scored:
+        return None
+    scored.sort(key=lambda item: (item[1], item[2]), reverse=True)
+    best = scored[0]
+    if len(scored) > 1 and best[1] > 0:
+        runner_up = scored[1]
+        if (best[1] - runner_up[1]) / best[1] < tie_ratio:
+            return best[0] if best[2] >= runner_up[2] else runner_up[0]
+    return best[0]
 
 
 def discover_main_contract(product, ref_date, window=MAIN_MONTH_WINDOW):
@@ -133,7 +144,7 @@ def discover_main_contract(product, ref_date, window=MAIN_MONTH_WINDOW):
             rows_by_symbol[symbol] = fetch_sina(symbol, "daily")
         except Exception as exc:
             failures.append(f"{symbol}:{exc}")
-    best = pick_by_volume(rows_by_symbol)
+    best = pick_by_open_interest(rows_by_symbol)
     if best is None:
         raise RuntimeError(" ".join(failures) or "没有可用候选合约")
     return best
