@@ -412,6 +412,60 @@ def signal_metrics(item):
     }
 
 
+STOP_ATR_MULT = 2.5
+STOP_ATR_N = 6
+STOP_TICK = {"I":0.5,"J":0.5,"JM":0.5,"HC":1,"RB":1,"SI":5,"Y":2,"P":2,"OI":1,"LH":5,"JD":1,
+             "EC":0.1,"IF":0.2,"IM":0.2,"IC":0.2,"IH":0.2,"CU":10,"AL":5,"ZN":5,"NI":10,
+             "AU":0.02,"AG":1,"SC":0.1,"LC":20,"CJ":5,"M":1,"RM":1,"FG":1,"MA":1,"TA":1,
+             "SA":1,"SM":2,"SF":2,"CS":1,"C":1,"A":1,"B":1,"LG":0.5,"SH":1,"UR":1,"PX":2,
+             "AP":1,"CF":5,"SR":1,"RU":5,"BU":1,"FU":1,"SP":2,"SS":5,"SN":10,"PB":5,"V":1,
+             "PP":1,"L":1,"EG":1,"EB":1,"PG":1,"NR":5,"BC":10,"AO":1,"BR":1,"PR":1}
+STOP_MULT = {"I":100,"HC":10,"RB":10,"SI":5,"Y":10,"LH":16,"JD":10,"JM":60,"J":100,"EC":50,
+             "IF":300,"IC":200,"IM":200,"IH":300,"CU":5,"AL":5,"ZN":5,"NI":1,"AU":1000,"AG":15,
+             "SC":1000,"LC":1,"CJ":5,"M":10,"RM":10,"P":10,"OI":10,"A":10,"B":10,"C":10,"CS":10,
+             "FG":20,"MA":10,"TA":5,"SA":20,"SM":5,"SF":5,"LG":90,"SH":30,"PX":5,"UR":20,
+             "AP":10,"CF":5,"SR":10,"RU":10,"BU":10,"FU":10,"SP":10,"SS":5,"SN":1,"PB":5,"V":5,
+             "PP":5,"L":5,"EG":10,"EB":5,"PG":20,"NR":10,"BC":5,"AO":20,"BR":5,"PR":15}
+
+
+def day_stop(daily, turn, code, mult=None, n=STOP_ATR_N):
+    """日线信号日的固定止损：收盘 ∓ mult×ATR(6)，与信号K反向极值取更远者。
+    只用信号日及之前的数据，不碰未来信息；定下即冻结，不随行情漂移。"""
+    mult = STOP_ATR_MULT if mult is None else mult
+    if not turn or turn.get("bars") is None or turn.get("dir") is None:
+        return None
+    ago, direction = turn["bars"], turn["dir"]
+    end = len(daily) - ago
+    if end < n + 2:
+        return None
+    rows = daily[:end]
+    bar = rows[-1]
+    trs = []
+    for i in range(1, len(rows)):
+        high, low, prev_close = rows[i]["high"], rows[i]["low"], rows[i - 1]["close"]
+        trs.append(max(high - low, abs(high - prev_close), abs(low - prev_close)))
+    atr = sum(trs[-n:]) / n
+    close = bar["close"]
+    tick = STOP_TICK.get(code) or (1 if close >= 100 else 0.5)
+    step = 10 if close < 1000 else 100
+    if direction == 1:
+        stop = math.floor(min(bar["low"], close - mult * atr) / tick) * tick
+        stop = round(stop, 4)
+        if abs(stop % step) < 1e-9:          # 不把止损压在整数关口
+            stop = round(stop - tick, 4)
+        dist = close - stop
+    else:
+        stop = math.ceil(max(bar["high"], close + mult * atr) / tick) * tick
+        stop = round(stop, 4)
+        if abs(stop % step) < 1e-9:
+            stop = round(stop + tick, 4)
+        dist = stop - close
+    per_hand = dist * STOP_MULT[code] if code in STOP_MULT else None
+    return {"price": round(stop, 2), "dist": round(dist, 2), "pct": round(dist / close * 100, 2),
+            "atr": round(atr, 2), "mult": mult, "close": close, "date": bar["date"],
+            "dir": direction, "per_hand": round(per_hand) if per_hand else None}
+
+
 def analyze_product(item):
     daily = item["daily"]
     hourly = item["hourly"]
@@ -444,6 +498,11 @@ def analyze_product(item):
     try:
         multiframe = evaluate(item)
         multiframe["chain"] = chain_text(multiframe)
+        multiframe["stop"] = day_stop(
+            item.get("main_daily") or [],
+            (multiframe.get("turns") or {}).get("day"),
+            item.get("code"),
+        )
     except Exception as error:  # 单个品种异常不拖垮全市场
         print(f"多周期分析失败 {item.get('symbol')}: {error}")
     return {

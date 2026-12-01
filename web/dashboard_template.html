@@ -102,6 +102,8 @@ tbody tr.has-signal.selected td{background:#eef3ff}
 .lvl--t0{background:#eff3fc;color:#5a7fd6}
 .lvl--none{background:#f0f3f8;color:#8b95a6}
 .lvl.is-muted{opacity:.5}
+.stop-cell{display:inline-flex;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums;font-weight:700;color:#2b3240}
+.stop-cell i{font-style:normal;font-size:10px;font-weight:600;color:#8b95a6}
 .lvl-arrow{font-size:10px;line-height:1}
 </style>
 </head>
@@ -139,7 +141,7 @@ tbody tr.has-signal.selected td{background:#eef3ff}
   <section id="heat" class="layout">
     <div class="panel">
       <div class="panel-head"><div><div class="panel-title">品种热度</div><div class="panel-sub" id="signalSummary">正在统计今日信号</div></div><div class="controls"><button id="onlySignal" class="control" type="button">只看有信号</button><button id="clearFamilyTop" class="control" type="button">全部品种</button></div></div>
-      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>距今</th><th>最新</th><th class="sig-head">30分钟</th><th class="sig-head">1小时</th><th class="sig-head">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="可交易＝日线已转；趋势级＝日线周线同向；观察池＝30/60 已转但日线未动。方向看左侧四个周期">等级</th><th>信号收盘价</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>距今</th><th>最新</th><th class="sig-head">30分钟</th><th class="sig-head">1小时</th><th class="sig-head">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th>信号收盘价</th><th class="sig-head" title="止损＝信号日收盘 ∓2.5×ATR(6)，与信号K反向极值取更远者；定下即冻结，不随行情移动">止损</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
     </div>
     <aside class="panel">
       <div class="panel-head"><div><div class="panel-title">家族强弱</div><div class="panel-sub">点击家族筛选下方品种</div></div><button id="clearFamily" class="control">全部</button></div>
@@ -200,18 +202,25 @@ const lvlTag = m => {
   if(!level) return '<span class="lvl lvl--none">—</span>';
   return `<span class="lvl lvl--${LVL_CLASS[level]}${m.warn?" is-muted":""}" title="${esc(m.chain||"")}">${LVL_TEXT[level]}</span>`;
 };
+const stopCell = m => {
+  const st = m && m.stop;
+  if(!st) return '<span class="lvl lvl--none">—</span>';
+  const digits = st.price >= 1000 ? 0 : (st.price >= 100 ? 1 : 2);
+  const tip = `信号日 ${st.date} 收盘 ${st.close}，ATR(6) ${st.atr}，${st.mult}×ATR${st.per_hand?`；每手风险约 ${st.per_hand} 元`:""}`;
+  return `<span class="stop-cell" title="${esc(tip)}">${fmt(st.price,digits)}<i>${st.pct.toFixed(1)}%</i></span>`;
+};
 /* 今日信号：只在表格行上标出来，汇总放表头，不再另起一块重复同一批信息 */
 function signalKinds(){
   const kinds = {};
   (D.alerts || []).forEach(a => { kinds[a.kind] = (kinds[a.kind] || 0) + 1; });
-  const NAME = {预警:"预警",降级:"降级",T1:"可交易",T2:"趋势级",T0:"观察池"};
-  return Object.entries(kinds).map(([k,v]) => `${NAME[k]||k} ${v}`).join(" · ");
+  const bad = (kinds["预警"]||0) + (kinds["降级"]||0);
+  return bad ? `其中预警 ${bad} 条` : "链条均在推进";
 }
 function updateSignalSummary(){
   const total = (D.alerts || []).length;
   const el = $("signalSummary");
   if(el) el.textContent = total
-    ? `今日 ${total} 个品种有信号：${signalKinds()}。行左侧带色条的就是，30/60/日/周 看同一行`
+    ? `今日 ${total} 个品种有信号，${signalKinds()}。30/60/日/周 从左往右看，止损看右侧`
     : "今日四周期链条无新增变化，没有任何品种换档";
   const btn = $("onlySignal");
   if(btn) btn.classList.toggle("active", state.onlySignal);
@@ -453,7 +462,7 @@ function renderTable(){
   $("heatBody").innerHTML=rows.map(x=>{const s=sig(x),mf=x.multiframe,al=ALERT_BY_CODE[x.code];
     const rowCls=(state.selected===x.code?"selected ":"")+(al?"has-signal":"");
     const extra=al&&al.kind!==(mf&&mf.level)?`<span class="sig-flag">${esc(al.kind)}</span>`:"";
-    return `<tr data-code="${esc(x.code)}" class="${rowCls}"${al?` data-theme="${esc(al.theme)}" title="${esc(al.desc||"")}"`:""}><td><span class="name-cell">${esc(x.name)}</span></td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${cells(s.dots_hourly,s.vol_hourly)}</td><td class="sig-cell">${cells(s.dots_daily,s.vol_daily)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td class="sig-cell">${lvlTag(mf)}${extra}</td><td>${num(s.signal_close)}</td><td class="${cls(s.spread)}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="14" class="empty">没有匹配的品种</td></tr>`;
+    return `<tr data-code="${esc(x.code)}" class="${rowCls}"${al?` data-theme="${esc(al.theme)}" title="${esc(al.desc||"")}"`:""}><td><span class="name-cell">${esc(x.name)}</span>${extra}</td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${cells(s.dots_hourly,s.vol_hourly)}</td><td class="sig-cell">${cells(s.dots_daily,s.vol_daily)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td>${num(s.signal_close)}</td><td>${stopCell(mf)}</td><td class="${cls(s.spread)}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="14" class="empty">没有匹配的品种</td></tr>`;
   document.querySelectorAll("[data-vp]").forEach(b=>b.onclick=e=>{e.stopPropagation();openVp(b.dataset.vp);});
   document.querySelectorAll("#heatBody tr[data-code]").forEach(tr=>tr.onclick=()=>{state.selected=tr.dataset.code;renderTable();renderDetail();openDrawer(tr.dataset.code);});
 }
@@ -679,6 +688,7 @@ function mfSection(x){
     <table class="vp-table mf-table"><tbody>${row("m30","30分")}${row("h60","1小时")}${row("day","日线")}${row("week","周线")}</tbody></table>
     <div class="mf-line"><b>判断</b>${esc(m.verdict||"—")}</div>
     <div class="mf-line"><b>作废</b>${esc(m.invalid||"—")}</div>
+    ${m.stop?`<div class="mf-line"><b>止损</b>${fmt(m.stop.price, m.stop.price>=1000?0:(m.stop.price>=100?1:2))}（${m.stop.pct.toFixed(1)}%）· 信号日 ${esc(m.stop.date)} 收盘 ${m.stop.close} ∓ ${m.stop.mult}×ATR(6) ${m.stop.atr}${m.stop.per_hand?` · 每手风险 ${m.stop.per_hand} 元`:""} · 定下即冻结</div>`:""}
     ${vpLine}
   </div>`;
 }
