@@ -72,47 +72,25 @@ body.locked{overflow:hidden}
 .retry-all{border:1px solid #e0b96a;background:#fff;color:#8a5b00;border-radius:8px;padding:2px 10px;font-size:12px;font-weight:650;margin-left:2px}
 .retry-all:hover{background:#fff6e2}
 .error-foot{margin-top:6px;color:#9a7c3d}
-/* 多周期链条 Alert：照 TDesign 的色板与圆角，但压成一行一条，能扫不能读 */
-.alert-box{margin-bottom:18px}
-.alert-list{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);overflow:hidden}
-.alert-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);font-size:13px}
-.alert-head strong{font-size:15px}
-.alert-head .kinds{color:var(--muted);font-size:12px}
-.alert-head .legend{margin-left:auto;font-size:11px;color:var(--muted);font-weight:400}
-.alert-row{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid #eef1f5;border-left:3px solid transparent;font-size:13px}
-.alert-row:last-child{border-bottom:0}
-.alert-row:hover{background:#f9fbff}
-.alert-row[data-theme="warning"]{border-left-color:#e37318}
-.alert-row[data-theme="error"]{border-left-color:#d54941}
-.alert-row[data-theme="success"]{border-left-color:#2ba471}
-.alert-row[data-theme="info"]{border-left-color:#0052d9}
-.alert-badge{flex:none;width:48px;text-align:center;font-size:11px;font-weight:700;padding:3px 0;border-radius:4px;letter-spacing:.5px}
-.alert-row[data-theme="warning"] .alert-badge{background:#fff1e9;color:#e37318}
-.alert-row[data-theme="error"] .alert-badge{background:#ffecee;color:#d54941}
-.alert-row[data-theme="success"] .alert-badge{background:#e8f8f2;color:#2ba471}
-.alert-row[data-theme="info"] .alert-badge{background:#ecf2fe;color:#0052d9}
-.alert-name{flex:none;width:132px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.alert-name em{font-style:normal;font-size:11px;color:var(--muted);margin-left:6px;font-weight:500}
-.alert-chain{flex:none;display:flex;gap:3px}
-.alert-chip{width:26px;height:20px;border-radius:3px;font-size:10.5px;display:grid;place-items:center;font-weight:700;cursor:default;letter-spacing:0}
-.alert-chip.up{background:#d94a45;color:#fff}
-.alert-chip.down{background:#15966f;color:#fff}
-.alert-chip.pend{background:#fff;color:#98a2b3;box-shadow:inset 0 0 0 1px #d5dbe5}
-.alert-desc{flex:1;min-width:120px;color:#4a566b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.alert-num{flex:none;text-align:right;font-variant-numeric:tabular-nums;font-weight:650;min-width:132px}
-.alert-num i{font-style:normal;font-size:11px;margin-left:6px;font-weight:600}
-.alert-empty{font-size:12px;color:var(--muted);padding:14px 16px;border:1px dashed var(--line);border-radius:10px;background:#fafbfd}
-@media(max-width:900px){
-  .alert-row{flex-wrap:wrap;gap:8px}
-  .alert-name{width:auto}
-  .alert-desc{order:5;flex-basis:100%}
-  .alert-num{min-width:auto;margin-left:auto}
-}
+/* 多周期信号：只在表格行上标出来，不再另起一块重复同一批信息
+   颜色分工：点阵的红绿只表示多空；等级与行标记用蓝色系（链条推进）、橙红（链条走坏），互不抢读 */
+tbody tr.has-signal{--sig:#3d6fe8}
+tbody tr.has-signal[data-theme="warning"]{--sig:#e37318}
+tbody tr.has-signal[data-theme="error"]{--sig:#d54941}
+tbody tr.has-signal td{background:#fafcff}
+tbody tr.has-signal[data-theme="warning"] td{background:#fffcf7}
+tbody tr.has-signal[data-theme="error"] td{background:#fffafb}
+tbody tr.has-signal td:first-child{box-shadow:inset 3px 0 0 var(--sig)}
+tbody tr.has-signal:hover td{background:#f1f6ff}
+tbody tr.has-signal.selected td{background:#eef3ff}
+.sig-flag{display:inline-block;font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:5px;background:var(--sig);color:#fff;white-space:nowrap}
+.alert-empty{font-size:12px;color:var(--muted)}
+#onlySignal.active{background:#eef3ff;border-color:#9bb7fa;color:var(--blue);font-weight:600}
 /* 等级列：底色只表达紧急度，多空一律用箭头，避免与涨跌红绿混读 */
 .lvl{display:inline-flex;align-items:center;gap:3px;font-weight:700;font-variant-numeric:tabular-nums;padding:2px 7px;border-radius:5px;font-size:11px}
-.lvl--t2{background:#e8f8f2;color:#2ba471}
-.lvl--t1{background:#fff1e9;color:#e37318}
-.lvl--t0{background:#ecf2fe;color:#0052d9}
+.lvl--t2{background:#dbe6ff;color:#183a8f}
+.lvl--t1{background:#e4ecff;color:#2c55c4}
+.lvl--t0{background:#eff3fc;color:#5a7fd6}
 .lvl--none{background:#f0f3f8;color:#8b95a6}
 .lvl-arrow{font-size:10px;line-height:1}
 </style>
@@ -138,7 +116,6 @@ body.locked{overflow:hidden}
 </div></nav>
 <main class="main">
   <section id="overview">
-    <div id="alertBox" class="alert-box"></div>
     <div class="stats">
       <div class="stat"><div class="stat-label">5 日市场广度</div><div class="breadth"><div class="ring" id="breadthRing"><div class="ring-text" id="breadthText"></div></div><div class="legend"><span><i style="background:var(--up)"></i>上涨 <b id="upCount">0</b></span><span><i style="background:var(--down)"></i>下跌 <b id="downCount">0</b></span><span><i style="background:var(--flat)"></i>平盘 <b id="flatCount">0</b></span></div></div></div>
       <div class="stat"><div class="stat-label">平均绝对 5 日涨跌</div><div class="stat-value" id="avgMove">—</div><div class="stat-sub">数值越大，市场整体波动越活跃</div></div>
@@ -151,6 +128,7 @@ body.locked{overflow:hidden}
 
   <section id="heat" class="layout">
     <div class="panel">
+      <div class="panel-head"><div><div class="panel-title">品种热度</div><div class="panel-sub" id="signalSummary">正在统计今日信号</div></div><div class="controls"><button id="onlySignal" class="control" type="button">只看有信号</button><button id="clearFamilyTop" class="control" type="button">全部品种</button></div></div>
       <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>距今</th><th>最新</th><th class="sig-head">30分钟</th><th class="sig-head">1小时</th><th class="sig-head">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="T0 观察池（30/60 已转、日线未动）/ T1 可交易（日线转多）/ T2 趋势级（日线周线同向）；方向由日线定">等级</th><th>信号收盘价</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
     </div>
     <aside class="panel">
@@ -190,8 +168,10 @@ body.locked{overflow:hidden}
 <script src="vendor/echarts.min.js"></script>
 <script>
 const D = __DATA_JSON__;
+const ALERT_BY_CODE = {};
+(D.alerts || []).forEach(a => { ALERT_BY_CODE[a.code] = a; });
 const colors = {"I":"#3d6fe8","RB":"#d94a45","HC":"#e49b2f","SF":"#8b5cf6","SM":"#15966f"};
-const state = {family:"全部",drawer:null,selected:D.products.find(x=>x.code==="RB")?.code || D.products[0]?.code,timeframe:"daily"};
+const state = {family:"全部",drawer:null,selected:D.products.find(x=>x.code==="RB")?.code || D.products[0]?.code,timeframe:"daily",onlySignal:false};
 const $ = id => document.getElementById(id);
 const fmt = (v,n=2) => v==null||!isFinite(v)?"—":Number(v).toLocaleString("zh-CN",{minimumFractionDigits:n,maximumFractionDigits:n});
 const pct = v => (v>0?"+":"")+fmt(v,2)+"%";
@@ -212,44 +192,20 @@ const lvlTag = m => {
   if(!level) return `<span class="lvl lvl--none">${dir==null?"—":arrow}</span>`;
   return `<span class="lvl lvl--${LVL_CLASS[level]}" title="${esc(m.chain||"")}">${level}${arrow}</span>`;
 };
-const CHAIN_SLOTS = [["m30","30"],["h60","60"],["day","日"],["week","周"]];
-const SLOT_NAME = {m30:"30分钟",h60:"1小时",day:"日线",week:"周线"};
-function chainChip(key, label, dir, pending){
-  const title = pending ? `${SLOT_NAME[key]} 本周未收盘，显示上周方向`
-    : dir==null ? `${SLOT_NAME[key]} 样本不足`
-    : `${SLOT_NAME[key]} ${dir?"多":"空"}`;
-  if(pending) return `<span class="alert-chip pend" title="${esc(title)}">${label}</span>`;
-  if(dir==null) return `<span class="alert-chip pend" title="${esc(title)}">${label}</span>`;
-  return `<span class="alert-chip ${dir?"up":"down"}" title="${esc(title)}">${label}</span>`;
-}
-function renderAlerts(){
-  const box = $("alertBox");
-  if(!box) return;
-  const list = D.alerts || [];
-  if(!list.length){
-    box.innerHTML = '<div class="alert-empty">今日四周期链条无新增变化。表格「等级」列可看全部品种当前位置。</div>';
-    return;
-  }
+/* 今日信号：只在表格行上标出来，汇总放表头，不再另起一块重复同一批信息 */
+function signalKinds(){
   const kinds = {};
-  list.forEach(a => kinds[a.kind] = (kinds[a.kind]||0)+1);
-  const kindText = Object.entries(kinds).map(([k,v])=>`${k} ${v}`).join(" · ");
-  const rows = list.map(a=>{
-    const st = a.states || {};
-    const chips = CHAIN_SLOTS.map(([k,l]) => chainChip(k, l, st[k], k==="week" && a.week_pending)).join("");
-    const chg = a.chg==null ? "" : `<i class="${cls(a.chg)}">${pct(a.chg)}</i>`;
-    const priceText = a.price==null ? "—" : fmt(a.price, a.price>1000?0:2);
-    return `<div class="alert-row" data-theme="${esc(a.theme)}">
-      <span class="alert-badge">${esc(a.kind)}</span>
-      <span class="alert-name">${esc(a.name)}<em>${esc(a.contract)}</em></span>
-      <span class="alert-chain">${chips}</span>
-      <span class="alert-desc">${esc(a.desc)}</span>
-      <span class="alert-num">${priceText}${chg}</span>
-    </div>`;
-  }).join("");
-  box.innerHTML = `<div class="alert-list">
-    <div class="alert-head"><strong>今日信号 ${list.length} 条</strong><span class="kinds">${esc(kindText)}</span><span class="legend">红=多 · 绿=空 · 虚线=本周未收盘</span></div>
-    ${rows}
-  </div>`;
+  (D.alerts || []).forEach(a => { kinds[a.kind] = (kinds[a.kind] || 0) + 1; });
+  return Object.entries(kinds).map(([k,v]) => `${k} ${v}`).join(" · ");
+}
+function updateSignalSummary(){
+  const total = (D.alerts || []).length;
+  const el = $("signalSummary");
+  if(el) el.textContent = total
+    ? `今日 ${total} 个品种有信号：${signalKinds()}。行左侧带色条的就是，30/60/日/周 看同一行`
+    : "今日四周期链条无新增变化，没有任何品种换档";
+  const btn = $("onlySignal");
+  if(btn) btn.classList.toggle("active", state.onlySignal);
 }
 
 /* ─────────── 失败项单独重试 ───────────
@@ -474,14 +430,21 @@ function renderFamilies(){
   }).join("");
   document.querySelectorAll("[data-family]").forEach(el=>el.onclick=()=>{state.family=el.dataset.family;renderFamilies();renderTable();});
   $("clearFamily").onclick=()=>{state.family="全部";renderFamilies();renderTable();};
+  $("onlySignal").onclick=()=>{state.onlySignal=!state.onlySignal;updateSignalSummary();renderTable();};
+  $("clearFamilyTop").onclick=()=>{state.family="全部";state.onlySignal=false;updateSignalSummary();renderFamilies();renderTable();};
 }
 
 function renderTable(){
   const sig = x => x.signal || {};
-  const byCross = (a,b)=>(sig(a).cross_days??999)-(sig(b).cross_days??999)||(sig(a).cross_bars_hourly??999)-(sig(b).cross_bars_hourly??999)||a.code.localeCompare(b.code);
-  const rows=D.products.filter(x=>state.family==="全部"||x.family===state.family).sort(byCross);
-  $("heatBody").innerHTML=rows.map(x=>{const s=sig(x),mf=x.multiframe;
-    return `<tr data-code="${esc(x.code)}" class="${state.selected===x.code?"selected":""}"><td><span class="name-cell">${esc(x.name)}</span></td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${cells(s.dots_hourly,s.vol_hourly)}</td><td class="sig-cell">${cells(s.dots_daily,s.vol_daily)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td class="sig-cell">${lvlTag(mf)}</td><td>${num(s.signal_close)}</td><td class="${cls(s.spread)}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="14" class="empty">没有匹配的品种</td></tr>`;
+  const ALERT_RANK = {"降级":0,"预警":1,"T1":2,"T2":3,"T0":4};
+  const alertRank = x => { const a=ALERT_BY_CODE[x.code]; return a ? (ALERT_RANK[a.kind] ?? 9) : 99; };
+  const byCross = (a,b)=>alertRank(a)-alertRank(b)||(sig(a).cross_days??999)-(sig(b).cross_days??999)||(sig(a).cross_bars_hourly??999)-(sig(b).cross_bars_hourly??999)||a.code.localeCompare(b.code);
+  let rows=D.products.filter(x=>state.family==="全部"||x.family===state.family).sort(byCross);
+  if(state.onlySignal) rows=rows.filter(x=>ALERT_BY_CODE[x.code]);
+  $("heatBody").innerHTML=rows.map(x=>{const s=sig(x),mf=x.multiframe,al=ALERT_BY_CODE[x.code];
+    const rowCls=(state.selected===x.code?"selected ":"")+(al?"has-signal":"");
+    const extra=al&&al.kind!==(mf&&mf.level)?`<span class="sig-flag">${esc(al.kind)}</span>`:"";
+    return `<tr data-code="${esc(x.code)}" class="${rowCls}"${al?` data-theme="${esc(al.theme)}" title="${esc(al.desc||"")}"`:""}><td><span class="name-cell">${esc(x.name)}</span></td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${cells(s.dots_hourly,s.vol_hourly)}</td><td class="sig-cell">${cells(s.dots_daily,s.vol_daily)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td class="sig-cell">${lvlTag(mf)}${extra}</td><td>${num(s.signal_close)}</td><td class="${cls(s.spread)}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="14" class="empty">没有匹配的品种</td></tr>`;
   document.querySelectorAll("[data-vp]").forEach(b=>b.onclick=e=>{e.stopPropagation();openVp(b.dataset.vp);});
   document.querySelectorAll("#heatBody tr[data-code]").forEach(tr=>tr.onclick=()=>{state.selected=tr.dataset.code;renderTable();renderDetail();openDrawer(tr.dataset.code);});
 }
@@ -811,7 +774,7 @@ function renderSchedule(){
     }
   }).catch(() => {});
 }
-renderOverview();renderAlerts();renderFamilies();renderTable();renderSteel();renderDetail();renderSchedule();bindUpdateButton();
+renderOverview();updateSignalSummary();renderFamilies();renderTable();renderSteel();renderDetail();renderSchedule();bindUpdateButton();
 </script>
 </body>
 </html>
