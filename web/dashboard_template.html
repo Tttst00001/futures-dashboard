@@ -87,6 +87,15 @@ tbody tr.has-signal.selected td{background:#eef3ff}
 .alert-empty{font-size:12px;color:var(--muted)}
 #onlySignal.active{background:#eef3ff;border-color:#9bb7fa;color:var(--blue);font-weight:600}
 /* 等级列：底色只表达紧急度，多空一律用箭头，避免与涨跌红绿混读 */
+/* 弹层顶部：多周期链条，句子尽量短 */
+.mf-block{margin-bottom:14px;border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fbfcff}
+.mf-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
+.mf-level{font-size:12px;font-weight:700;color:#2c55c4;background:#e4ecff;padding:2px 8px;border-radius:5px}
+.mf-table{margin-bottom:6px}
+.mf-table td{padding:6px 8px}
+.mf-dir{font-weight:700}
+.mf-line{font-size:12px;line-height:1.9;color:#46536a}
+.mf-line b{display:inline-block;min-width:34px;color:var(--muted);font-weight:600}
 .lvl{display:inline-flex;align-items:center;gap:3px;font-weight:700;font-variant-numeric:tabular-nums;padding:2px 7px;border-radius:5px;font-size:11px}
 .lvl--t2{background:#dbe6ff;color:#183a8f}
 .lvl--t1{background:#e4ecff;color:#2c55c4}
@@ -642,14 +651,45 @@ function closeDrawer(){
   $("drawer").setAttribute("aria-hidden", "true");
 }
 
+function mfSection(x){
+  const m = x.multiframe;
+  if(!m) return "";
+  const t = m.turns || {};
+  const st = m.states || {};
+  const row = (key,label)=>{
+    const v = t[key];
+    if(!v) return `<tr><td>${label}</td><td class="mf-dir">—</td><td class="num">样本不足</td><td class="num">—</td></tr>`;
+    const pend = key==="week" && (st.week||{}).pending;
+    const when = v.date.slice(5);
+    const bars = v.bars===0 ? "当根" : `${v.bars} 根前`;
+    return `<tr><td>${label}</td><td class="mf-dir ${v.dir===1?"up":"down"}">${v.dir===1?"▲ 多":"▼ 空"}</td><td class="num">${esc(when)}${pend?"（本周未收）":""}</td><td class="num">${bars}</td></tr>`;
+  };
+  const levelText = m.level ? `${m.level} · ${m.level==="T2"?"趋势级":"可交易"}` : (m.t0?"T0 · 观察池":(m.warn?"预警 · 链条走坏":"—"));
+  const vp = (x.signal||{}).vp;
+  let vpLine = "";
+  if(vp && vp.price && vp.oi){
+    const dir = m.dir, p1 = vp.price.day;
+    // 只有新钱进场 / 价涨仓减 才有方向含义，缩量与换手不下同向背离的结论
+    const directional = vp.state==="A" || vp.state==="D";
+    const agree = (!directional||dir==null||p1==null) ? "" : ((dir===1)===(p1>0) ? "同向" : "背离");
+    vpLine = `<div class="mf-line"><b>量仓</b>${esc(vp.state_text)}，持仓当日 ${pct(vp.oi.day)}，价格 ${pct(p1)}${agree?`，<span class="${agree==="背离"?"down":"up"}">与日线${agree}</span>`:""}</div>`;
+  }
+  return `<div class="mf-block">
+    <div class="mf-head"><span class="vp-section-title" style="margin:0">多周期链条</span><span class="mf-level">${esc(levelText)}</span></div>
+    <table class="vp-table mf-table"><tbody>${row("m30","30分")}${row("h60","1小时")}${row("day","日线")}${row("week","周线")}</tbody></table>
+    <div class="mf-line"><b>判断</b>${esc(m.verdict||"—")}</div>
+    <div class="mf-line"><b>作废</b>${esc(m.invalid||"—")}</div>
+    ${vpLine}
+  </div>`;
+}
 function renderVp(code){
   const x = D.products.find(p => p.code === code);
   if(!x) return;
   const s = x.signal || {}, a = s.vp;
-  $("vpTitle").textContent = `${x.name} · 量价分析`;
+  $("vpTitle").textContent = `${x.name} · 多周期与量价`;
   if(!a){
     $("vpSub").textContent = `${s.contract || x.symbol} · 缺少量仓数据`;
-    $("vpBody").innerHTML = '<div class="empty">该品种日线不足 22 根或缺少持仓量，无法按 SOP 输出</div>';
+    $("vpBody").innerHTML = mfSection(x) + '<div class="empty">该品种日线不足 22 根或缺少持仓量，无法按 SOP 输出</div>';
     return;
   }
   $("vpSub").textContent = `${s.contract || x.symbol} · ${x.family} · 数据截至 ${a.asof} · 口径 ${a.version}`;
@@ -657,10 +697,10 @@ function renderVp(code){
   const t = a.thresholds;
   const checkRow = c => `<tr><td>${esc(c.label)}</td><td class="num">${esc(c.value)}</td><td style="color:var(--muted)">${esc(c.rule)}</td><td><span class="vp-pass ${c.pass ? "y" : "n"}">${c.pass ? "通过" : "未通过"}</span></td></tr>`;
   const seriesRow = r => `<tr><td>${esc(r[0])}</td><td class="num">${fmt(r[1],0)}</td><td class="num">${r[2] == null ? "—" : fmt(r[2],2)}</td><td class="num">${r[3] == null ? "—" : fmt(r[3],0)}</td><td class="num ${cls(r[4])}">${r[4] == null ? "—" : pct(r[4])}</td></tr>`;
-  $("vpBody").innerHTML = `
+  $("vpBody").innerHTML = mfSection(x) + `
     <div class="vp-state ${lvl}">
       <div class="vp-state-top"><span class="vp-tag">状态 ${a.state} · ${esc(a.state_text)}</span><span class="vp-action">${esc(a.action)}</span></div>
-      <div class="vp-note">判定优先级：缩量 → 换手/平仓 → 价涨仓减 → 新钱进场 → 中性。量不负责给方向，只负责否决（缩量）与禁追（巨量）。</div>
+      <div class="vp-note">量不负责方向，只负责否决（缩量）与禁追（巨量）。</div>
     </div>
     <div class="vp-sum ${lvl}">${esc(a.summary || "")}</div>
     <div class="metric-grid">

@@ -158,18 +158,18 @@ def vp_analysis(daily):
     same_way = (price_day > 0) == (price_5d > 0)
 
     if ratio is not None and ratio < VP_BAND_DRY:
-        state, state_text, action, level = "C", "缩量观望", "不做，等量能恢复", "flat"
+        state, state_text, action, level = "C", "缩量观望", "缩量，等量能恢复", "flat"
     elif ratio is not None and ratio >= VP_BAND_HEAVY:
         if oi_day is not None and oi_day <= -VP_OI_DAY:
-            state, state_text, action, level = "B", "换手 / 平仓", "不追，等回踩确认", "warn"
+            state, state_text, action, level = "B", "换手 / 平仓", "换手为主，等回踩", "warn"
         else:
-            state, state_text, action, level = "B", "巨量禁追", "不追，等缩量回踩再评估", "warn"
+            state, state_text, action, level = "B", "巨量禁追", "巨量，等缩量再评估", "warn"
     elif oi_5d is not None and oi_5d <= -VP_OI_5D and price_5d > 0 and (oi_day is None or oi_day < VP_OI_DAY):
-        state, state_text, action, level = "D", "价涨仓减（背离）", "减仓，警惕获利了结", "warn"
+        state, state_text, action, level = "D", "价涨仓减（背离）", "价涨仓减，警惕获利了结", "warn"
     elif ratio is not None and ratio >= VP_BAND_WARM and oi_day is not None and oi_day >= VP_OI_DAY and same_way:
-        state, state_text, action, level = "A", "新钱进场", "可按砖图方向进场", "up"
+        state, state_text, action, level = "A", "新钱进场", "量仓双增", "up"
     else:
-        state, state_text, action, level = "E", "中性", "按砖图执行，量能无加分", "flat"
+        state, state_text, action, level = "E", "中性", "量能中性，无加减分", "flat"
 
     checks = [
         {"label": "量能档位",

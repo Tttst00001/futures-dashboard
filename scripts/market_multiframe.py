@@ -182,6 +182,47 @@ def evaluate(item, now=None):
     day_cross_date = cross_date(daily, states["day"])
     week_cross_date = cross_date(weekly_confirmed, week_confirmed) if weekly_confirmed else None
 
+    def turn_of(rows, state):
+        """某一环是哪根、哪天转的。date 用原始时间戳，便于看出夜盘还是日盘。"""
+        ago = state.get("ago") if state else None
+        if ago is None or ago >= len(rows):
+            return None
+        row = rows[-1 - ago]
+        return {"dir": state.get("dir"), "date": str(row.get("date"))[:16], "bars": ago}
+
+    turns = {
+        "m30": turn_of(min30, states["m30"]),
+        "h60": turn_of(hourly, states["h60"]),
+        "day": turn_of(daily, states["day"]),
+        "week": turn_of(weekly_confirmed, week_confirmed) if weekly_confirmed else None,
+    }
+
+    day_k, day_d = states["day"].get("k"), states["day"].get("d")
+    week_dir = week_confirmed.get("dir")
+    side = "多" if direction == 1 else "空"
+    kd = f"K {day_k:.2f} / D {day_d:.2f}" if day_k is not None and day_d is not None else ""
+    # 文案优先级跟告警一致：链条走坏先说，其次是观察池，最后才是等级
+    if warn:
+        verdict = "日线还多，60 分已转空，链条回退一环"
+        invalid = "60 分重新转多并站住，预警解除"
+    elif t0:
+        verdict = "30/60 已转多，日线未动，观察池"
+        invalid = "30 分或 60 分任一回头，即退出观察池"
+    elif level == "T2":
+        verdict = f"日线与周线同为{side}，链条完整"
+        invalid = f"日线收盘 K 反向穿越 D 即降级，周线转空即摘 T2。{kd}".strip("。")
+    elif level == "T1":
+        week_text = "周线反向，只算候选" if week_dir is not None else "周线样本不足"
+        verdict = f"日线转{side}，{week_text}"
+        move = "跌回 D 下方" if direction == 1 else "升破 D 上方"
+        invalid = f"日线收盘{move}即失效。{kd}".strip("。")
+    elif level is not None:
+        verdict = f"日线为{side}，低周期尚未跟上"
+        invalid = "日线反向穿越即失效"
+    else:
+        verdict = "日线方向未明"
+        invalid = "—"
+
     return {
         "states": states,
         "week_confirmed": week_confirmed,
@@ -194,6 +235,9 @@ def evaluate(item, now=None):
         "crosses": crosses,
         "day_cross_date": day_cross_date,
         "week_cross_date": week_cross_date,
+        "turns": turns,
+        "verdict": verdict,
+        "invalid": invalid,
     }
 
 
