@@ -101,6 +101,7 @@ tbody tr.has-signal.selected td{background:#eef3ff}
 .lvl--t1{background:#e4ecff;color:#2c55c4}
 .lvl--t0{background:#eff3fc;color:#5a7fd6}
 .lvl--none{background:#f0f3f8;color:#8b95a6}
+.lvl.is-muted{opacity:.5}
 .lvl-arrow{font-size:10px;line-height:1}
 </style>
 </head>
@@ -138,7 +139,7 @@ tbody tr.has-signal.selected td{background:#eef3ff}
   <section id="heat" class="layout">
     <div class="panel">
       <div class="panel-head"><div><div class="panel-title">品种热度</div><div class="panel-sub" id="signalSummary">正在统计今日信号</div></div><div class="controls"><button id="onlySignal" class="control" type="button">只看有信号</button><button id="clearFamilyTop" class="control" type="button">全部品种</button></div></div>
-      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>距今</th><th>最新</th><th class="sig-head">30分钟</th><th class="sig-head">1小时</th><th class="sig-head">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="T0 观察池（30/60 已转、日线未动）/ T1 可交易（日线转多）/ T2 趋势级（日线周线同向）；方向由日线定">等级</th><th>信号收盘价</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>距今</th><th>最新</th><th class="sig-head">30分钟</th><th class="sig-head">1小时</th><th class="sig-head">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="可交易＝日线已转；趋势级＝日线周线同向；观察池＝30/60 已转但日线未动。方向看左侧四个周期">等级</th><th>信号收盘价</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
     </div>
     <aside class="panel">
       <div class="panel-head"><div><div class="panel-title">家族强弱</div><div class="panel-sub">点击家族筛选下方品种</div></div><button id="clearFamily" class="control">全部</button></div>
@@ -192,20 +193,19 @@ const cells = (d,v) => {const flags=d||[],vols=v||[],max=Math.max(1,...vols);ret
 
 /* ─────────── 多周期链条：等级列与顶部信号清单 ─────────── */
 const LVL_CLASS = {T2:"t2",T1:"t1",T0:"t0"};
-const DIR_ARROW = {1:"▲",0:"▼"};
+const LVL_TEXT = {T2:"趋势级",T1:"可交易",T0:"观察池"};
 const lvlTag = m => {
   if(!m) return '<span class="lvl lvl--none">—</span>';
   const level = m.level || (m.t0 ? "T0" : null);
-  const dir = m.level ? m.dir : (m.t0 ? m.t0_dir : null);
-  const arrow = dir==null ? "" : `<span class="lvl-arrow">${DIR_ARROW[dir]}</span>`;
-  if(!level) return `<span class="lvl lvl--none">${dir==null?"—":arrow}</span>`;
-  return `<span class="lvl lvl--${LVL_CLASS[level]}" title="${esc(m.chain||"")}">${level}${arrow}</span>`;
+  if(!level) return '<span class="lvl lvl--none">—</span>';
+  return `<span class="lvl lvl--${LVL_CLASS[level]}${m.warn?" is-muted":""}" title="${esc(m.chain||"")}">${LVL_TEXT[level]}</span>`;
 };
 /* 今日信号：只在表格行上标出来，汇总放表头，不再另起一块重复同一批信息 */
 function signalKinds(){
   const kinds = {};
   (D.alerts || []).forEach(a => { kinds[a.kind] = (kinds[a.kind] || 0) + 1; });
-  return Object.entries(kinds).map(([k,v]) => `${k} ${v}`).join(" · ");
+  const NAME = {预警:"预警",降级:"降级",T1:"可交易",T2:"趋势级",T0:"观察池"};
+  return Object.entries(kinds).map(([k,v]) => `${NAME[k]||k} ${v}`).join(" · ");
 }
 function updateSignalSummary(){
   const total = (D.alerts || []).length;
@@ -664,7 +664,7 @@ function mfSection(x){
     const bars = v.bars===0 ? "当根" : `${v.bars} 根前`;
     return `<tr><td>${label}</td><td class="mf-dir ${v.dir===1?"up":"down"}">${v.dir===1?"▲ 多":"▼ 空"}</td><td class="num">${esc(when)}${pend?"（本周未收）":""}</td><td class="num">${bars}</td></tr>`;
   };
-  const levelText = m.level ? `${m.level} · ${m.level==="T2"?"趋势级":"可交易"}` : (m.t0?"T0 · 观察池":(m.warn?"预警 · 链条走坏":"—"));
+  const levelText = m.level ? LVL_TEXT[m.level] : (m.t0?"观察池":(m.warn?"链条走坏":"—"));
   const vp = (x.signal||{}).vp;
   let vpLine = "";
   if(vp && vp.price && vp.oi){
