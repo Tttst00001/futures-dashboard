@@ -104,7 +104,7 @@ tbody tr.has-signal.selected td{background:#eef3ff}
 .lvl.is-muted{opacity:.5}
 .rsi-cell{font-variant-numeric:tabular-nums;font-weight:700;color:#2b3240}
 .rsi-cell.hot{color:#d54941}
-.rsi-cell.cold{color:#2f9e5f}
+.rsi-cell.cold{color:#3d6fe8}
 .stop-cell{display:inline-flex;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums;font-weight:700;color:#2b3240}
 .stop-cell i{font-style:normal;font-size:10px;font-weight:600;color:#8b95a6}
 .lvl-arrow{font-size:10px;line-height:1}
@@ -144,7 +144,7 @@ tbody tr.has-signal.selected td{background:#eef3ff}
   <section id="heat" class="layout">
     <div class="panel">
       <div class="panel-head"><div><div class="panel-title">品种热度</div><div class="panel-sub" id="signalSummary">正在统计今日信号</div></div><div class="controls"><button id="onlySignal" class="control" type="button">只看有信号</button><button id="clearFamilyTop" class="control" type="button">全部品种</button></div></div>
-      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>距今</th><th>最新</th><th class="sig-head">30分钟</th><th class="sig-head">1小时</th><th class="sig-head">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="日线 RSI(10)：70 以上超买、30 以下超卖，50 是多空分界。只做强度参考，不参与信号判定">日RSI</th><th>信号收盘价</th><th class="sig-head" title="止损＝信号日收盘 ∓2.5×ATR(6)，与信号K反向极值取更远者；定下即冻结，不随行情移动">止损</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>距今</th><th>最新</th><th class="sig-head">30分钟</th><th class="sig-head">1小时</th><th class="sig-head">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="日线 RSI(10)：数值大于 80 标红（超买）、小于 20 标蓝（超卖）。只做强度参考，不参与信号判定">日RSI</th><th>信号收盘价</th><th class="sig-head" title="止损＝信号日收盘 ∓2.5×ATR(6)，与信号K反向极值取更远者；定下即冻结，不随行情移动">止损</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
     </div>
     <aside class="panel">
       <div class="panel-head"><div><div class="panel-title">家族强弱</div><div class="panel-sub">点击家族筛选下方品种</div></div><button id="clearFamily" class="control">全部</button></div>
@@ -208,8 +208,8 @@ const lvlTag = m => {
 const rsiCell = s => {
   const v = s.rsi_daily;
   if(v==null) return '<span class="lvl lvl--none">—</span>';
-  const zone = v>=70 ? "hot" : (v<=30 ? "cold" : "");
-  const tip = `日线 RSI(10) ${v.toFixed(2)}${s.rsi_daily_prev!=null?`，前值 ${s.rsi_daily_prev.toFixed(2)}`:""}｜70 超买、30 超卖、50 分界`;
+  const zone = v>80 ? "hot" : (v<20 ? "cold" : "");
+  const tip = `日线 RSI(10) ${v.toFixed(2)}${s.rsi_daily_prev!=null?`，前值 ${s.rsi_daily_prev.toFixed(2)}`:""}｜80 以上超买（红），20 以下超卖（蓝）`;
   return `<span class="rsi-cell ${zone}" title="${esc(tip)}">${v.toFixed(1)}</span>`;
 };
 const stopCell = m => {
