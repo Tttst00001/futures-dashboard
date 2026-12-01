@@ -72,23 +72,42 @@ body.locked{overflow:hidden}
 .retry-all{border:1px solid #e0b96a;background:#fff;color:#8a5b00;border-radius:8px;padding:2px 10px;font-size:12px;font-weight:650;margin-left:2px}
 .retry-all:hover{background:#fff6e2}
 .error-foot{margin-top:6px;color:#9a7c3d}
-/* 多周期链条 Alert：照 TDesign 视觉规范手写，DOM 结构与色板一致，不引入组件库 */
-.alert-box{display:flex;flex-direction:column;gap:10px;margin-bottom:18px}
-.alert-legend{font-size:11px;color:var(--muted);line-height:1.6}
-.t-alert{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:8px;border:1px solid;line-height:1.6}
-.t-alert__icon{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;margin-top:1px}
-.t-alert__body{flex:1;min-width:0}
-.t-alert__title{font-size:14px;font-weight:650}
-.t-alert__desc{font-size:12px;margin-top:4px;opacity:.78;font-variant-numeric:tabular-nums}
-.t-alert--info{background:#ecf2fe;border-color:#d4e3fc;color:#0052d9}
-.t-alert--info .t-alert__icon{background:#0052d9}
-.t-alert--success{background:#e8f8f2;border-color:#bcebdc;color:#2ba471}
-.t-alert--success .t-alert__icon{background:#2ba471}
-.t-alert--warning{background:#fff1e9;border-color:#ffd9c2;color:#e37318}
-.t-alert--warning .t-alert__icon{background:#e37318}
-.t-alert--error{background:#ffecee;border-color:#ffd8dc;color:#d54941}
-.t-alert--error .t-alert__icon{background:#d54941}
-.alert-empty{font-size:12px;color:var(--muted);padding:12px 14px;border:1px dashed var(--line);border-radius:8px;background:#fafbfd}
+/* 多周期链条 Alert：照 TDesign 的色板与圆角，但压成一行一条，能扫不能读 */
+.alert-box{margin-bottom:18px}
+.alert-list{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);overflow:hidden}
+.alert-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--line);font-size:13px}
+.alert-head strong{font-size:15px}
+.alert-head .kinds{color:var(--muted);font-size:12px}
+.alert-head .legend{margin-left:auto;font-size:11px;color:var(--muted);font-weight:400}
+.alert-row{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid #eef1f5;border-left:3px solid transparent;font-size:13px}
+.alert-row:last-child{border-bottom:0}
+.alert-row:hover{background:#f9fbff}
+.alert-row[data-theme="warning"]{border-left-color:#e37318}
+.alert-row[data-theme="error"]{border-left-color:#d54941}
+.alert-row[data-theme="success"]{border-left-color:#2ba471}
+.alert-row[data-theme="info"]{border-left-color:#0052d9}
+.alert-badge{flex:none;width:48px;text-align:center;font-size:11px;font-weight:700;padding:3px 0;border-radius:4px;letter-spacing:.5px}
+.alert-row[data-theme="warning"] .alert-badge{background:#fff1e9;color:#e37318}
+.alert-row[data-theme="error"] .alert-badge{background:#ffecee;color:#d54941}
+.alert-row[data-theme="success"] .alert-badge{background:#e8f8f2;color:#2ba471}
+.alert-row[data-theme="info"] .alert-badge{background:#ecf2fe;color:#0052d9}
+.alert-name{flex:none;width:132px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alert-name em{font-style:normal;font-size:11px;color:var(--muted);margin-left:6px;font-weight:500}
+.alert-chain{flex:none;display:flex;gap:3px}
+.alert-chip{width:26px;height:20px;border-radius:3px;font-size:10.5px;display:grid;place-items:center;font-weight:700;cursor:default;letter-spacing:0}
+.alert-chip.up{background:#d94a45;color:#fff}
+.alert-chip.down{background:#15966f;color:#fff}
+.alert-chip.pend{background:#fff;color:#98a2b3;box-shadow:inset 0 0 0 1px #d5dbe5}
+.alert-desc{flex:1;min-width:120px;color:#4a566b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alert-num{flex:none;text-align:right;font-variant-numeric:tabular-nums;font-weight:650;min-width:132px}
+.alert-num i{font-style:normal;font-size:11px;margin-left:6px;font-weight:600}
+.alert-empty{font-size:12px;color:var(--muted);padding:14px 16px;border:1px dashed var(--line);border-radius:10px;background:#fafbfd}
+@media(max-width:900px){
+  .alert-row{flex-wrap:wrap;gap:8px}
+  .alert-name{width:auto}
+  .alert-desc{order:5;flex-basis:100%}
+  .alert-num{min-width:auto;margin-left:auto}
+}
 /* 等级列：底色只表达紧急度，多空一律用箭头，避免与涨跌红绿混读 */
 .lvl{display:inline-flex;align-items:center;gap:3px;font-weight:700;font-variant-numeric:tabular-nums;padding:2px 7px;border-radius:5px;font-size:11px}
 .lvl--t2{background:#e8f8f2;color:#2ba471}
@@ -182,7 +201,7 @@ const num = v => v==null||!isFinite(v)?"—":String(Number(v.toFixed(2)));
 const dots = a => {const v=a||[];return `<span class="sig">${[0,1,2,3,4].map(i=>i<v.length?`<i class="${v[i]?"on":"off"}"></i>`:'<i class="na"></i>').join("")}</span>`;};
 const cells = (d,v) => {const flags=d||[],vols=v||[],max=Math.max(1,...vols);return `<span class="sig">${[0,1,2,3,4].map(i=>{const has=i<flags.length,state=has?(flags[i]?"on":"off"):"na",h=has&&vols[i]?Math.max(3,Math.round(vols[i]/max*15)):2;return `<span class="cell ${state}"><i></i><b style="height:${h}px"></b></span>`;}).join("")}</span>`;};
 
-/* ─────────── 多周期链条：等级列与顶部 Alert ─────────── */
+/* ─────────── 多周期链条：等级列与顶部信号清单 ─────────── */
 const LVL_CLASS = {T2:"t2",T1:"t1",T0:"t0"};
 const DIR_ARROW = {1:"▲",0:"▼"};
 const lvlTag = m => {
@@ -193,17 +212,44 @@ const lvlTag = m => {
   if(!level) return `<span class="lvl lvl--none">${dir==null?"—":arrow}</span>`;
   return `<span class="lvl lvl--${LVL_CLASS[level]}" title="${esc(m.chain||"")}">${level}${arrow}</span>`;
 };
-const ALERT_ICON = {info:"i",success:"✓",warning:"!",error:"×"};
+const CHAIN_SLOTS = [["m30","30"],["h60","60"],["day","日"],["week","周"]];
+const SLOT_NAME = {m30:"30分钟",h60:"1小时",day:"日线",week:"周线"};
+function chainChip(key, label, dir, pending){
+  const title = pending ? `${SLOT_NAME[key]} 本周未收盘，显示上周方向`
+    : dir==null ? `${SLOT_NAME[key]} 样本不足`
+    : `${SLOT_NAME[key]} ${dir?"多":"空"}`;
+  if(pending) return `<span class="alert-chip pend" title="${esc(title)}">${label}</span>`;
+  if(dir==null) return `<span class="alert-chip pend" title="${esc(title)}">${label}</span>`;
+  return `<span class="alert-chip ${dir?"up":"down"}" title="${esc(title)}">${label}</span>`;
+}
 function renderAlerts(){
   const box = $("alertBox");
   if(!box) return;
   const list = D.alerts || [];
   if(!list.length){
-    box.innerHTML = '<div class="alert-empty">四周期链条今日无新增变化：没有日线转多/转空，也没有新的观察池信号。表格「等级」列可查看全部品种当前所处的位置。</div>';
+    box.innerHTML = '<div class="alert-empty">今日四周期链条无新增变化。表格「等级」列可看全部品种当前位置。</div>';
     return;
   }
-  box.innerHTML = '<div class="alert-legend">颜色表示链条状态：绿 向上推进 · 蓝 观察池 · 橙 走坏预警 · 红 日线转空；多空看箭头，与表格圆点的红多绿空无关</div>'
-    + list.map(a=>`<div class="t-alert t-alert--${esc(a.theme)}"><span class="t-alert__icon">${ALERT_ICON[a.theme]||"!"}</span><div class="t-alert__body"><div class="t-alert__title">${esc(a.title)}</div><div class="t-alert__desc">${esc(a.detail)}</div></div></div>`).join("");
+  const kinds = {};
+  list.forEach(a => kinds[a.kind] = (kinds[a.kind]||0)+1);
+  const kindText = Object.entries(kinds).map(([k,v])=>`${k} ${v}`).join(" · ");
+  const rows = list.map(a=>{
+    const st = a.states || {};
+    const chips = CHAIN_SLOTS.map(([k,l]) => chainChip(k, l, st[k], k==="week" && a.week_pending)).join("");
+    const chg = a.chg==null ? "" : `<i class="${cls(a.chg)}">${pct(a.chg)}</i>`;
+    const priceText = a.price==null ? "—" : fmt(a.price, a.price>1000?0:2);
+    return `<div class="alert-row" data-theme="${esc(a.theme)}">
+      <span class="alert-badge">${esc(a.kind)}</span>
+      <span class="alert-name">${esc(a.name)}<em>${esc(a.contract)}</em></span>
+      <span class="alert-chain">${chips}</span>
+      <span class="alert-desc">${esc(a.desc)}</span>
+      <span class="alert-num">${priceText}${chg}</span>
+    </div>`;
+  }).join("");
+  box.innerHTML = `<div class="alert-list">
+    <div class="alert-head"><strong>今日信号 ${list.length} 条</strong><span class="kinds">${esc(kindText)}</span><span class="legend">红=多 · 绿=空 · 虚线=本周未收盘</span></div>
+    ${rows}
+  </div>`;
 }
 
 /* ─────────── 失败项单独重试 ───────────

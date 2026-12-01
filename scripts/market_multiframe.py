@@ -239,39 +239,34 @@ def build_alert(item, result, before=None):
     if crosses["day"] and direction is not None and before.get("day_cross_date") != result.get("day_cross_date"):
         if direction == 1:
             kind = level or "T1"
-            title = f"↑多 {name} {contract}　日线转多" + ("，周线同向" if kind == "T2" else "")
+            desc = "日线转多，方向许可生效" + ("；周线同向，趋势级" if kind == "T2" else "")
             return {
-                "theme": "success", "kind": "T1", "level": kind, "code": item["code"], "name": name,
-                "contract": contract, "title": title, "detail": chain_text(result),
+                "theme": "success", "kind": kind, "level": kind, "code": item["code"], "name": name,
+                "contract": contract, "desc": desc, "detail": chain_text(result),
             }
         return {
             "theme": "error", "kind": "降级", "code": item["code"], "name": name, "contract": contract,
-            "title": f"↓空 {name} {contract}　日线转空，多头链失效",
-            "detail": chain_text(result),
+            "desc": "日线转空，多头链失效", "detail": chain_text(result),
         }
 
     if (crosses.get("week") and level == "T2"
             and before.get("week_cross_date") != result.get("week_cross_date")):
         return {
             "theme": "success", "kind": "T2", "code": item["code"], "name": name, "contract": contract,
-            "title": f"{'↑多' if direction == 1 else '↓空'} {name} {contract}　周线确认，升趋势级",
-            "detail": chain_text(result),
+            "desc": "周线确认，升趋势级", "detail": chain_text(result),
         }
 
     # 日线还给方向、60 分先掉头：已有链条走坏，优先级排在开新仓之前
     if result.get("warn") and not before.get("warn"):
         return {
             "theme": "warning", "kind": "预警", "code": item["code"], "name": name, "contract": contract,
-            "title": f"↓空 {name} {contract}　60分转向，多头链走坏",
-            "detail": chain_text(result) + "　只提示降级，不掉头",
+            "desc": "60分转向，多头链回退一环", "detail": chain_text(result),
         }
 
     if result["t0"] and not before.get("t0"):
-        side = result["t0_dir"]
         return {
             "theme": "info", "kind": "T0", "code": item["code"], "name": name, "contract": contract,
-            "title": f"{'↑多' if side == 1 else '↓空'} {name} {contract}　30/60已转多，日线未动，进观察池",
-            "detail": chain_text(result),
+            "desc": "30/60转多，日线未动，进观察池", "detail": chain_text(result),
         }
     return None
 
@@ -298,6 +293,18 @@ def collect_alerts(products, prev=None):
         if alert:
             alert["turnover_hint"] = abs(product.get("daily_change", {}).get(5) or 0)
             alert["date"] = dt.date.today().isoformat()
+            alert["price"] = product.get("close")
+            alert["chg"] = (product.get("daily_change") or {}).get(1)
+            alert["cross_days"] = (product.get("signal") or {}).get("cross_days")
+            states = result.get("states") or {}
+            alert["states"] = {
+                "m30": (states.get("m30") or {}).get("dir"),
+                "h60": (states.get("h60") or {}).get("dir"),
+                "day": (states.get("day") or {}).get("dir"),
+                # 周线显示已收完那一周，本周未收只是虚线标记
+                "week": (result.get("week_confirmed") or {}).get("dir"),
+            }
+            alert["week_pending"] = bool((states.get("week") or {}).get("pending"))
             alerts.append(alert)
     alerts.sort(key=lambda a: (ALERT_ORDER.get(a["kind"], 9), -a["turnover_hint"]))
     return alerts
