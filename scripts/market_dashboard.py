@@ -368,6 +368,7 @@ def signal_metrics(item):
         gain = (daily[-1]["close"] / daily[cross_index + 1]["close"] - 1) * 100
     rsi_hourly = rsi(hourly)
     rsi_min30 = rsi(item["main_min30"])
+    rsi_daily = rsi(daily)
     daily_flags = directions(kdj_daily)
     hourly_flags = tail_flags(kdj_hourly) or []
     last_daily = daily[-1] if daily else None
@@ -403,6 +404,8 @@ def signal_metrics(item):
         "cross_bars_hourly": last_cross(kdj_hourly),
         "hourly_flipped": len(set(hourly_flags[-4:])) > 1,
         "rsi_hourly": rsi_hourly[-1]["RSI"] if rsi_hourly else None,
+        "rsi_daily": round(rsi_daily[-1]["RSI"], 2) if rsi_daily else None,
+        "rsi_daily_prev": round(rsi_daily[-2]["RSI"], 2) if len(rsi_daily) > 1 else None,
         "signal_close": signal_close,
         "latest_hourly": latest_hourly,
         "spread": None if signal_close is None or latest_hourly is None else latest_hourly - signal_close,
