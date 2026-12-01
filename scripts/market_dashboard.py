@@ -1,4 +1,5 @@
 import argparse
+import datetime as dt
 import functools
 import http.server
 import json
@@ -9,6 +10,7 @@ from pathlib import Path
 from market_config import MARKET_DATA_DIR, PRODUCTS, STEEL_CODES, WEB_DIR
 from market_data import build_raw_snapshot, update_market
 from market_indicators import MIN_WEEKS, chart_bars, cross_bar, directions, kdj, last_cross, rsi, weekly_rows
+from market_multiframe import ALERT_ORDER, chain_text, collect_alerts, evaluate, previous_levels
 
 
 def clamp(value, low=-1.0, high=1.0):
@@ -438,6 +440,12 @@ def analyze_product(item):
         + 0.12 * min(atr_pct / 4.0, 1)
         + 0.10 * abs(trend_score)
     ) * 100
+    multiframe = None
+    try:
+        multiframe = evaluate(item)
+        multiframe["chain"] = chain_text(multiframe)
+    except Exception as error:  # 单个品种异常不拖垮全市场
+        print(f"多周期分析失败 {item.get('symbol')}: {error}")
     return {
         **{k: item[k] for k in ("code", "name", "symbol", "family", "main_contract")},
         "close": last["close"],
@@ -449,6 +457,7 @@ def analyze_product(item):
         "oi_change_5d": oi_change_5d,
         "atr_pct": atr_pct,
         "signal": signal_metrics(item),
+        "multiframe": multiframe,
         "ema55": ema55,
         "ema_state": "多头" if last["close"] >= ema55 else "空头",
         "trend_score": trend_score,
@@ -559,6 +568,36 @@ def sanitize_status(status):
     }
 
 
+def _previous_snapshot():
+    """上一版快照的等级状态与提示；文件不存在或损坏时按空白处理。"""
+    path = MARKET_DATA_DIR / "snapshot.json"
+    if not path.exists():
+        return {}, []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return previous_levels(data), data.get("alerts") or []
+    except Exception as error:
+        print(f"读取上一版快照失败，本次按全量事件处理: {error}")
+        return {}, []
+
+
+def merge_day_alerts(alerts, previous):
+    """当天已发生的提示保留到收盘后的最后一次构建，跨日清空。
+
+    否则 17:05 报出来的那几条，到 22:05 那次构建就消失了，晚上打开页面等于什么都没看见。
+    """
+    today = dt.date.today().isoformat()
+    merged = {}
+    for alert in [*previous, *alerts]:
+        if alert.get("date") != today:
+            continue
+        merged[(alert.get("code"), alert.get("kind"))] = alert
+    return sorted(
+        merged.values(),
+        key=lambda a: (ALERT_ORDER.get(a.get("kind"), 9), -abs(a.get("turnover_hint") or 0)),
+    )
+
+
 def build_analysis(raw):
     products = [analyze_product(item) for item in raw["products"]]
     percentile_ranks(products)
@@ -566,10 +605,25 @@ def build_analysis(raw):
     add_volume_price_ranks(products)
     up5 = sum(1 for x in products if x["daily_change"][5] > 0)
     down5 = sum(1 for x in products if x["daily_change"][5] < 0)
+    prev_levels, prev_alerts = _previous_snapshot()
+    alerts = merge_day_alerts(collect_alerts(products, prev_levels), prev_alerts)
+    levels = {"T2": 0, "T1": 0, "T0": 0, "—": 0}
+    for product in products:
+        frame = product.get("multiframe")
+        if not frame:
+            levels["—"] += 1
+        elif frame["level"]:
+            levels[frame["level"]] += 1
+        elif frame["t0"]:
+            levels["T0"] += 1
+        else:
+            levels["—"] += 1
     return {
         "generated_at": raw["generated_at"],
         "source": raw["source"],
         "note": "KDJ/RSI 信号按主力日期合约计算，截面因子与相关性按连续合约计算；换月会造成连续价格跳空。",
+        "alerts": alerts,
+        "levels": levels,
         "overview": {
             "count": len(products),
             "total": len(PRODUCTS),

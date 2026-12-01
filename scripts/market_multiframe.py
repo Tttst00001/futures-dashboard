@@ -151,21 +151,36 @@ def evaluate(item, now=None):
         level = "T2" if week_confirmed["dir"] == direction else "T1"
 
     opposite = None if direction is None else 1 - direction
-    t0 = False
-    if opposite is not None:
-        m30, h60 = states["m30"], states["h60"]
-        t0 = (
-            m30["dir"] == opposite
-            and h60["dir"] == opposite
-            and (m30["ago"] is not None and m30["ago"] <= T0_FRESH_BARS)
-            and (h60["ago"] is not None and h60["ago"] <= T0_FRESH_BARS)
-        )
+    m30, h60 = states["m30"], states["h60"]
+    def fresh(state):
+        return state["dir"] is not None and state["ago"] is not None and state["ago"] <= T0_FRESH_BARS
+    m30_flip = opposite is not None and m30["dir"] == opposite and fresh(m30)
+    h60_flip = opposite is not None and h60["dir"] == opposite and fresh(h60)
+    # 同一件事有两个方向，语义完全不同，必须分开：
+    #   日线空 + 30/60 转多 → 观察池，是向上链条的前兆
+    #   日线多 + 60 分转空  → 预警，是已有链条开始走坏（60 分是链条第二环）
+    t0 = direction == 0 and m30_flip and h60_flip
+    warn = direction == 1 and h60_flip
 
     crosses = {
         "m30": _crossed(item.get("main_min30") or [], "30", now),
         "h60": _crossed(item.get("main_hourly") or [], "60", now),
         "day": _crossed(item.get("main_daily") or [], "daily", now),
     }
+    # 周线翻转只看已收完的周，否则每周一开盘都会误报一次
+    crosses["week"] = False
+    if len(weekly_confirmed) >= MIN_WEEKS + 1:
+        crosses["week"] = state_of(weekly_confirmed)["dir"] != state_of(weekly_confirmed[:-1])["dir"]
+
+    def cross_date(rows, state):
+        """最近一次交叉那根的日期；同一天多次构建靠它去重。"""
+        ago = state.get("ago")
+        if ago is None or ago >= len(rows):
+            return None
+        return str(rows[-1 - ago].get("date"))[:10]
+
+    day_cross_date = cross_date(daily, states["day"])
+    week_cross_date = cross_date(weekly_confirmed, week_confirmed) if weekly_confirmed else None
 
     return {
         "states": states,
@@ -174,7 +189,11 @@ def evaluate(item, now=None):
         "level": level,
         "t0": t0,
         "t0_dir": opposite if t0 else None,
+        "warn": warn,
+        "warn_dir": opposite if warn else None,
         "crosses": crosses,
+        "day_cross_date": day_cross_date,
+        "week_cross_date": week_cross_date,
     }
 
 
@@ -183,34 +202,47 @@ DIR_TEXT = {1: "多", 0: "空"}
 
 
 def chain_text(result):
-    """30✓60✓日✓周— 这种一行链条串。"""
+    """30▲ 1小时▲ 日线▲ 周▲ 这种一行链条串。
+
+    周线显示的是「已收完那一周」的方向，本周未收盘时补一个省略号，
+    避免出现"周…"却已经给了 T2 的自相矛盾。
+    """
     parts = []
     for key in PERIODS:
         state = result["states"].get(key) or {}
-        if key == "week" and state.get("pending"):
-            parts.append("周…")
-        elif state.get("warm"):
-            parts.append("周△" if key == "week" else f"{PERIOD_LABEL[key]}△")
-        else:
-            parts.append(f"{PERIOD_LABEL[key]}{ARROW.get(state.get('dir'), '—')}")
+        if key == "week":
+            if state.get("warm"):
+                parts.append("周△")
+                continue
+            confirmed = result.get("week_confirmed") or {}
+            arrow = ARROW.get(confirmed.get("dir"), "—")
+            parts.append(f"周{arrow}" + ("…" if state.get("pending") else ""))
+            continue
+        parts.append(f"{PERIOD_LABEL[key]}{ARROW.get(state.get('dir'), '—')}")
     return " ".join(parts)
 
 
-def build_alert(item, result):
-    """把单个品种的状态翻译成一条 Alert；无事件返回 None。"""
-    day = result["states"]["day"]
+def build_alert(item, result, before=None):
+    """把单个品种的状态变化翻译成一条 Alert；无事件返回 None。
+
+    只报「变化」不报「现状」：T2 要求本周才确认，T0 要求上一次还没进观察池，
+    否则每刷一次页面就会把同一件事重报一遍。
+    """
+    before = before or {}
     crosses = result["crosses"]
     level = result["level"]
     direction = result["dir"]
     contract = item.get("main_contract") or item.get("symbol")
     name = item.get("name")
 
-    if crosses["day"] and direction is not None:
+    # 同一根日线的交叉只报一次：17:05 抓完日线报过之后，22:05 / 23:05 不再重报
+    if crosses["day"] and direction is not None and before.get("day_cross_date") != result.get("day_cross_date"):
         if direction == 1:
+            kind = level or "T1"
+            title = f"↑多 {name} {contract}　日线转多" + ("，周线同向" if kind == "T2" else "")
             return {
-                "theme": "warning", "kind": "T1", "code": item["code"], "name": name, "contract": contract,
-                "title": f"↑多 {name} {contract}　日线转多",
-                "detail": chain_text(result),
+                "theme": "success", "kind": "T1", "level": kind, "code": item["code"], "name": name,
+                "contract": contract, "title": title, "detail": chain_text(result),
             }
         return {
             "theme": "error", "kind": "降级", "code": item["code"], "name": name, "contract": contract,
@@ -218,29 +250,41 @@ def build_alert(item, result):
             "detail": chain_text(result),
         }
 
-    week = result["week_confirmed"]
-    if level == "T2" and week.get("dir") == direction and not week.get("pending"):
+    if (crosses.get("week") and level == "T2"
+            and before.get("week_cross_date") != result.get("week_cross_date")):
         return {
             "theme": "success", "kind": "T2", "code": item["code"], "name": name, "contract": contract,
-            "title": f"{'↑多' if direction == 1 else '↓空'} {name} {contract}　周线确认，趋势级",
+            "title": f"{'↑多' if direction == 1 else '↓空'} {name} {contract}　周线确认，升趋势级",
             "detail": chain_text(result),
         }
 
-    if result["t0"]:
+    # 日线还给方向、60 分先掉头：已有链条走坏，优先级排在开新仓之前
+    if result.get("warn") and not before.get("warn"):
+        return {
+            "theme": "warning", "kind": "预警", "code": item["code"], "name": name, "contract": contract,
+            "title": f"↓空 {name} {contract}　60分转向，多头链走坏",
+            "detail": chain_text(result) + "　只提示降级，不掉头",
+        }
+
+    if result["t0"] and not before.get("t0"):
         side = result["t0_dir"]
         return {
             "theme": "info", "kind": "T0", "code": item["code"], "name": name, "contract": contract,
-            "title": f"{'↑多' if side == 1 else '↓空'} {name} {contract}　30/60已转，日线未动",
+            "title": f"{'↑多' if side == 1 else '↓空'} {name} {contract}　30/60已转多，日线未动，进观察池",
             "detail": chain_text(result),
         }
     return None
 
 
-ALERT_ORDER = {"降级": 0, "T1": 1, "T2": 2, "T0": 3}
+ALERT_ORDER = {"降级": 0, "预警": 1, "T1": 2, "T2": 3, "T0": 4}
 
 
-def collect_alerts(products):
-    """全市场扫一遍，按紧急度排序。products 是 analyze 后的产品列表。"""
+def collect_alerts(products, prev=None):
+    """全市场扫一遍，只保留本次真正发生变化的，按紧急度排序。
+
+    prev 是上一版快照的 code -> {level, dir, t0}，用于压掉重复的观察池提示。
+    """
+    prev = prev or {}
     alerts = []
     for product in products:
         result = product.get("multiframe")
@@ -250,9 +294,26 @@ def collect_alerts(products):
             "code": product["code"], "name": product["name"],
             "main_contract": product.get("main_contract"), "symbol": product.get("symbol"),
         }
-        alert = build_alert(item, result)
+        alert = build_alert(item, result, prev.get(product["code"]) or {})
         if alert:
             alert["turnover_hint"] = abs(product.get("daily_change", {}).get(5) or 0)
+            alert["date"] = dt.date.today().isoformat()
             alerts.append(alert)
     alerts.sort(key=lambda a: (ALERT_ORDER.get(a["kind"], 9), -a["turnover_hint"]))
     return alerts
+
+
+def previous_levels(snapshot):
+    """从上一版快照里抽出用于比对的状态，只留比对需要的字段。"""
+    levels = {}
+    for product in (snapshot or {}).get("products", []):
+        frame = product.get("multiframe") or {}
+        levels[product.get("code")] = {
+            "level": frame.get("level"),
+            "dir": frame.get("dir"),
+            "t0": bool(frame.get("t0")),
+            "warn": bool(frame.get("warn")),
+            "day_cross_date": frame.get("day_cross_date"),
+            "week_cross_date": frame.get("week_cross_date"),
+        }
+    return levels
