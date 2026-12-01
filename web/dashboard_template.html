@@ -72,6 +72,30 @@ body.locked{overflow:hidden}
 .retry-all{border:1px solid #e0b96a;background:#fff;color:#8a5b00;border-radius:8px;padding:2px 10px;font-size:12px;font-weight:650;margin-left:2px}
 .retry-all:hover{background:#fff6e2}
 .error-foot{margin-top:6px;color:#9a7c3d}
+/* 多周期链条 Alert：照 TDesign 视觉规范手写，DOM 结构与色板一致，不引入组件库 */
+.alert-box{display:flex;flex-direction:column;gap:10px;margin-bottom:18px}
+.alert-legend{font-size:11px;color:var(--muted);line-height:1.6}
+.t-alert{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:8px;border:1px solid;line-height:1.6}
+.t-alert__icon{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff;margin-top:1px}
+.t-alert__body{flex:1;min-width:0}
+.t-alert__title{font-size:14px;font-weight:650}
+.t-alert__desc{font-size:12px;margin-top:4px;opacity:.78;font-variant-numeric:tabular-nums}
+.t-alert--info{background:#ecf2fe;border-color:#d4e3fc;color:#0052d9}
+.t-alert--info .t-alert__icon{background:#0052d9}
+.t-alert--success{background:#e8f8f2;border-color:#bcebdc;color:#2ba471}
+.t-alert--success .t-alert__icon{background:#2ba471}
+.t-alert--warning{background:#fff1e9;border-color:#ffd9c2;color:#e37318}
+.t-alert--warning .t-alert__icon{background:#e37318}
+.t-alert--error{background:#ffecee;border-color:#ffd8dc;color:#d54941}
+.t-alert--error .t-alert__icon{background:#d54941}
+.alert-empty{font-size:12px;color:var(--muted);padding:12px 14px;border:1px dashed var(--line);border-radius:8px;background:#fafbfd}
+/* 等级列：底色只表达紧急度，多空一律用箭头，避免与涨跌红绿混读 */
+.lvl{display:inline-flex;align-items:center;gap:3px;font-weight:700;font-variant-numeric:tabular-nums;padding:2px 7px;border-radius:5px;font-size:11px}
+.lvl--t2{background:#e8f8f2;color:#2ba471}
+.lvl--t1{background:#fff1e9;color:#e37318}
+.lvl--t0{background:#ecf2fe;color:#0052d9}
+.lvl--none{background:#f0f3f8;color:#8b95a6}
+.lvl-arrow{font-size:10px;line-height:1}
 </style>
 </head>
 <body>
@@ -95,6 +119,7 @@ body.locked{overflow:hidden}
 </div></nav>
 <main class="main">
   <section id="overview">
+    <div id="alertBox" class="alert-box"></div>
     <div class="stats">
       <div class="stat"><div class="stat-label">5 日市场广度</div><div class="breadth"><div class="ring" id="breadthRing"><div class="ring-text" id="breadthText"></div></div><div class="legend"><span><i style="background:var(--up)"></i>上涨 <b id="upCount">0</b></span><span><i style="background:var(--down)"></i>下跌 <b id="downCount">0</b></span><span><i style="background:var(--flat)"></i>平盘 <b id="flatCount">0</b></span></div></div></div>
       <div class="stat"><div class="stat-label">平均绝对 5 日涨跌</div><div class="stat-value" id="avgMove">—</div><div class="stat-sub">数值越大，市场整体波动越活跃</div></div>
@@ -107,7 +132,7 @@ body.locked{overflow:hidden}
 
   <section id="heat" class="layout">
     <div class="panel">
-      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>距今</th><th>最新</th><th class="sig-head">30分钟</th><th class="sig-head">1小时</th><th class="sig-head">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th>信号收盘价</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>距今</th><th>最新</th><th class="sig-head">30分钟</th><th class="sig-head">1小时</th><th class="sig-head">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="T0 观察池（30/60 已转、日线未动）/ T1 可交易（日线转多）/ T2 趋势级（日线周线同向）；方向由日线定">等级</th><th>信号收盘价</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
     </div>
     <aside class="panel">
       <div class="panel-head"><div><div class="panel-title">家族强弱</div><div class="panel-sub">点击家族筛选下方品种</div></div><button id="clearFamily" class="control">全部</button></div>
@@ -156,6 +181,30 @@ const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">
 const num = v => v==null||!isFinite(v)?"—":String(Number(v.toFixed(2)));
 const dots = a => {const v=a||[];return `<span class="sig">${[0,1,2,3,4].map(i=>i<v.length?`<i class="${v[i]?"on":"off"}"></i>`:'<i class="na"></i>').join("")}</span>`;};
 const cells = (d,v) => {const flags=d||[],vols=v||[],max=Math.max(1,...vols);return `<span class="sig">${[0,1,2,3,4].map(i=>{const has=i<flags.length,state=has?(flags[i]?"on":"off"):"na",h=has&&vols[i]?Math.max(3,Math.round(vols[i]/max*15)):2;return `<span class="cell ${state}"><i></i><b style="height:${h}px"></b></span>`;}).join("")}</span>`;};
+
+/* ─────────── 多周期链条：等级列与顶部 Alert ─────────── */
+const LVL_CLASS = {T2:"t2",T1:"t1",T0:"t0"};
+const DIR_ARROW = {1:"▲",0:"▼"};
+const lvlTag = m => {
+  if(!m) return '<span class="lvl lvl--none">—</span>';
+  const level = m.level || (m.t0 ? "T0" : null);
+  const dir = m.level ? m.dir : (m.t0 ? m.t0_dir : null);
+  const arrow = dir==null ? "" : `<span class="lvl-arrow">${DIR_ARROW[dir]}</span>`;
+  if(!level) return `<span class="lvl lvl--none">${dir==null?"—":arrow}</span>`;
+  return `<span class="lvl lvl--${LVL_CLASS[level]}" title="${esc(m.chain||"")}">${level}${arrow}</span>`;
+};
+const ALERT_ICON = {info:"i",success:"✓",warning:"!",error:"×"};
+function renderAlerts(){
+  const box = $("alertBox");
+  if(!box) return;
+  const list = D.alerts || [];
+  if(!list.length){
+    box.innerHTML = '<div class="alert-empty">四周期链条今日无新增变化：没有日线转多/转空，也没有新的观察池信号。表格「等级」列可查看全部品种当前所处的位置。</div>';
+    return;
+  }
+  box.innerHTML = '<div class="alert-legend">颜色表示链条状态：绿 向上推进 · 蓝 观察池 · 橙 走坏预警 · 红 日线转空；多空看箭头，与表格圆点的红多绿空无关</div>'
+    + list.map(a=>`<div class="t-alert t-alert--${esc(a.theme)}"><span class="t-alert__icon">${ALERT_ICON[a.theme]||"!"}</span><div class="t-alert__body"><div class="t-alert__title">${esc(a.title)}</div><div class="t-alert__desc">${esc(a.detail)}</div></div></div>`).join("");
+}
 
 /* ─────────── 失败项单独重试 ───────────
    只针对构建时抓失败的 symbol+周期：浏览器直连新浪补抓，用与 market_indicators.py 相同的
@@ -385,8 +434,8 @@ function renderTable(){
   const sig = x => x.signal || {};
   const byCross = (a,b)=>(sig(a).cross_days??999)-(sig(b).cross_days??999)||(sig(a).cross_bars_hourly??999)-(sig(b).cross_bars_hourly??999)||a.code.localeCompare(b.code);
   const rows=D.products.filter(x=>state.family==="全部"||x.family===state.family).sort(byCross);
-  $("heatBody").innerHTML=rows.map(x=>{const s=sig(x);
-    return `<tr data-code="${esc(x.code)}" class="${state.selected===x.code?"selected":""}"><td><span class="name-cell">${esc(x.name)}</span></td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${cells(s.dots_hourly,s.vol_hourly)}</td><td class="sig-cell">${cells(s.dots_daily,s.vol_daily)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td>${num(s.signal_close)}</td><td class="${cls(s.spread)}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="13" class="empty">没有匹配的品种</td></tr>`;
+  $("heatBody").innerHTML=rows.map(x=>{const s=sig(x),mf=x.multiframe;
+    return `<tr data-code="${esc(x.code)}" class="${state.selected===x.code?"selected":""}"><td><span class="name-cell">${esc(x.name)}</span></td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${cells(s.dots_hourly,s.vol_hourly)}</td><td class="sig-cell">${cells(s.dots_daily,s.vol_daily)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td class="sig-cell">${lvlTag(mf)}</td><td>${num(s.signal_close)}</td><td class="${cls(s.spread)}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="14" class="empty">没有匹配的品种</td></tr>`;
   document.querySelectorAll("[data-vp]").forEach(b=>b.onclick=e=>{e.stopPropagation();openVp(b.dataset.vp);});
   document.querySelectorAll("#heatBody tr[data-code]").forEach(tr=>tr.onclick=()=>{state.selected=tr.dataset.code;renderTable();renderDetail();openDrawer(tr.dataset.code);});
 }
@@ -716,7 +765,7 @@ function renderSchedule(){
     }
   }).catch(() => {});
 }
-renderOverview();renderFamilies();renderTable();renderSteel();renderDetail();renderSchedule();bindUpdateButton();
+renderOverview();renderAlerts();renderFamilies();renderTable();renderSteel();renderDetail();renderSchedule();bindUpdateButton();
 </script>
 </body>
 </html>
