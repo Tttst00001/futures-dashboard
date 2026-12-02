@@ -7,7 +7,7 @@ import math
 import socketserver
 from pathlib import Path
 
-from market_config import MARKET_DATA_DIR, PRODUCTS, STEEL_CODES, WEB_DIR
+from market_config import MARKET_DATA_DIR, PRODUCTS, ENERGY_CODES, WEB_DIR
 from market_data import build_raw_snapshot, update_market
 from market_indicators import MIN_WEEKS, chart_bars, cross_bar, directions, kdj, last_cross, rsi, weekly_rows
 from market_multiframe import ALERT_ORDER, chain_text, collect_alerts, evaluate, previous_levels
@@ -578,9 +578,9 @@ def pearson(left, right):
     return numerator / denominator if denominator else 0.0
 
 
-def steel_analysis(products):
+def energy_analysis(products):
     by_code = {x["code"]: x for x in products}
-    codes = [x for x in STEEL_CODES if x in by_code]
+    codes = [x for x in ENERGY_CODES if x in by_code]
     maps = {code: {date: close for date, close in by_code[code]["daily_series"]} for code in codes}
     returns = {}
     for code in codes:
@@ -697,7 +697,7 @@ def build_analysis(raw):
         },
         "products": products,
         "families": family_summaries(products),
-        "steel": steel_analysis(products),
+        "energy": energy_analysis(products),
         "missing": raw["missing"],
         "status": sanitize_status(raw["status"]),
     }

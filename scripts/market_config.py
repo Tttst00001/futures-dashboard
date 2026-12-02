@@ -39,6 +39,7 @@ for family, items in FAMILIES:
         symbol = f"{code}0"
         PRODUCTS.append({"code": code, "name": name, "symbol": symbol, "family": family})
 
-STEEL_CODES = ["I", "RB", "HC", "SF", "SM"]
+# 原油系对照链：上游原油/燃料油 → 中游沥青/液化气 → 下游烯烃/芳烃化工品
+ENERGY_CODES = ["SC", "FU", "LU", "BU", "PG", "L", "V", "PP", "EG", "EB", "TA", "PX", "PR"]
 
 MAIN_MONTH_WINDOW = 6
