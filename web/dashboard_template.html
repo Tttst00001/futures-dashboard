@@ -175,7 +175,7 @@ tbody tr.has-signal.selected td{background:#eef3ff}
     <div class="panel-head"><div><div class="panel-title">原油产业链对照</div><div class="panel-sub">原油 → 燃料油/沥青/液化气 → 烯烃/芳烃化工品；观察价格强弱、相关性和节奏差异</div></div><span class="family-tag">SC / FU / LU / BU / PG / L / V / PP / EG / EB / TA / PX / PR</span></div>
     <div id="energyStrip" class="energy-strip"></div>
     <div class="energy-layout">
-      <div class="chart-panel"><div class="chart-title">近 60 个交易日价格归一化</div><div class="chart-note">首日 = 100，消除价格单位差异；只比较方向与相对强弱</div><div id="energyChart" class="chart"></div><div id="chainLegend" class="chain-legend"></div></div>
+      <div class="chart-panel"><div class="chart-title">近 60 个交易日价格归一化</div><div class="chart-note">首日 = 100，消除价格单位差异；只比较方向与相对强弱</div><div id="energyChart" class="chart"></div></div>
       <div class="matrix-panel"><div class="chart-title">日收益率相关性</div><div class="chart-note">近 90 个交易日；1.00 表示完全同向，负值表示反向</div><div id="energyMatrix"></div><div id="energyInsight" class="insight"></div></div>
     </div>
   </section>
@@ -552,7 +552,6 @@ function renderEnergy(){
   if(!s.codes.length){$("energyChart").innerHTML='<div class="empty">缺少原油系数据</div>';return;}
   const series=s.codes.map(code=>({name:`${byCode[code].name} ${code}`,color:colors[code],points:s.normalized[code]}));
   drawChart($("energyChart"),series,{decimals:1,lineWidth:2});
-  $("chainLegend").innerHTML=s.codes.map(code=>`<span><i style="background:${colors[code]}"></i>${esc(byCode[code].name)} ${fmt(s.normalized[code].at(-1)[1],1)}</span>`).join("");
   let html='<table class="matrix"><thead><tr><th></th>'+s.codes.map(c=>`<th>${c}</th>`).join("")+'</tr></thead><tbody>';
   s.codes.forEach((a,i)=>{html+=`<tr><td><b>${a}</b></td>`;s.codes.forEach((b,j)=>{const v=s.correlation[i][j],alpha=Math.min(Math.abs(v)*.28,.28),bg=v>=0?`rgba(217,74,69,${alpha})`:`rgba(21,150,111,${alpha})`;html+=`<td style="background:${bg}" title="${a} 与 ${b} 日收益率相关系数">${fmt(v,2)}</td>`;});html+='</tr>';});
   html+='</tbody></table>';$("energyMatrix").innerHTML=html;
