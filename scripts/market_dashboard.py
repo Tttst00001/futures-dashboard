@@ -1,4 +1,5 @@
 import argparse
+import base64
 import datetime as dt
 import functools
 import http.server
@@ -6,6 +7,9 @@ import json
 import math
 import socketserver
 from pathlib import Path
+
+# 访问口令：与前端 AUTH_TOKEN 一致，cookie 中 auth=该值才展示看板数据
+AUTH_TOKEN = "20260626"
 
 from market_config import MARKET_DATA_DIR, PRODUCTS, ENERGY_CODES, WEB_DIR
 from market_data import build_raw_snapshot, update_market
@@ -703,11 +707,20 @@ def build_analysis(raw):
     }
 
 
+def _encode_payload(payload: str, token: str) -> str:
+    """与前端 decodePayload 对应：按 UTF-8 字节逐字节异或口令后 Base64，避免行情 JSON 明文内嵌。"""
+    data = payload.encode("utf-8")
+    key = token.encode("utf-8")
+    xored = bytes(b ^ key[i % len(key)] for i, b in enumerate(data))
+    return base64.b64encode(xored).decode("ascii")
+
+
 def render_dashboard(analysis, output_path):
     template_path = Path(__file__).resolve().parent.parent / "web" / "dashboard_template.html"
     template = template_path.read_text(encoding="utf-8")
     payload = json.dumps(analysis, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    html = template.replace("__DATA_JSON__", payload).replace("__GENERATED_AT__", analysis["generated_at"])
+    encoded = _encode_payload(payload, AUTH_TOKEN)
+    html = template.replace("__DATA_JSON__", encoded).replace("__GENERATED_AT__", analysis["generated_at"])
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(html, encoding="utf-8")
