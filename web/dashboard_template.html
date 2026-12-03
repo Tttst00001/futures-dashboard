@@ -54,15 +54,13 @@ body.locked-body > :not(#authGuard){display:none}
 .vp-foot{font-size:11px;color:var(--muted);line-height:1.8;border-top:1px dashed var(--line);padding-top:10px}
 body.locked{overflow:hidden}
 .drawer-mask{position:fixed;inset:0;background:rgba(16,26,44,.45);opacity:0;pointer-events:none;transition:opacity .18s;z-index:40}.drawer-mask.open{opacity:1;pointer-events:auto}
-.drawer{position:fixed;top:0;right:0;height:100%;width:80vw;background:#fff;box-shadow:-18px 0 44px rgba(31,45,71,.22);transform:translateX(101%);transition:transform .2s ease;z-index:41;display:flex;flex-direction:column}
+.drawer{position:fixed;top:0;right:0;height:100%;width:90%;background:#fff;box-shadow:-18px 0 44px rgba(31,45,71,.22);transform:translateX(101%);transition:transform .2s ease;z-index:41;display:flex;flex-direction:column}
 .drawer.open{transform:none}
-.drawer-head{padding:13px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;flex:none}
-.drawer-title{font-size:17px;font-weight:750}.drawer-sub{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
-.drawer-close{margin-left:auto;border:1px solid var(--line);background:#fff;border-radius:8px;width:34px;height:34px;font-size:14px;color:var(--muted)}
-.drawer-body{overflow:auto;padding:16px 18px;display:flex;flex-direction:column;gap:14px}
-.kcard{border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:#fff;flex:none}
+.drawer-body{flex:1 1 auto;min-height:0;overflow:hidden;padding:16px 18px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:14px}
+.kcard{border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:#fff;min-height:0;display:flex;flex-direction:column}
+.kcard--daily{grid-column:1 / -1}
 .kcard-head{display:flex;align-items:center;gap:12px;margin-bottom:6px}.kcard-title{font-weight:700}.kcard-meta{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
-.kchart{width:100%;height:372px}.kchart svg{display:block;width:100%;height:100%}
+.kchart{width:100%;flex:1 1 auto;min-height:0;height:auto}.kchart svg{display:block;width:100%;height:100%}
 body.locked{overflow:hidden}
 .hero-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin:0 0 10px}
 .upd-btn{border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.12);color:#fff;border-radius:8px;padding:6px 13px;font-size:12px;font-weight:650;line-height:1.2}
@@ -190,7 +188,6 @@ tbody tr.has-signal.selected td{background:#eef3ff}
 </main>
 <div id="drawerMask" class="drawer-mask"></div>
 <aside id="drawer" class="drawer" aria-hidden="true">
-  <div class="drawer-head"><span id="drawerTitle" class="drawer-title">—</span><span id="drawerSub" class="drawer-sub"></span><button id="drawerClose" class="drawer-close" title="关闭 (Esc)">关闭</button></div>
   <div id="drawerBody" class="drawer-body"></div>
 </aside>
 <div id="vpMask" class="modal-mask"></div>
@@ -587,7 +584,20 @@ function crossMarker(bars, ago){
 }
 const drawerCharts = [];
 
-function candleOption(bars, marker){
+// ATR(6)：口径与后端止损一致——最近 6 根 TR 简单均值，TR=max(高低差, |高-前收|, |低-前收|)
+function atr6(bars){
+  if(!bars || bars.length < 7) return null;
+  const trs = [];
+  for(let i=1;i<bars.length;i++){
+    const h=bars[i][2], l=bars[i][3], pc=bars[i-1][4];
+    trs.push(Math.max(h-l, Math.abs(h-pc), Math.abs(l-pc)));
+  }
+  if(trs.length < 6) return null;
+  const atr = trs.slice(-6).reduce((a,b)=>a+b,0)/6;
+  return atr > 0 && isFinite(atr) ? atr : null;
+}
+
+function candleOption(bars, marker, opts = {}){
   const times = bars.map(b => b[0]);
   const ohlc = bars.map(b => [b[1], b[4], b[3], b[2]]);
   const vols = bars.map(b => ({value: b[5], itemStyle: {color: b[4] >= b[1] ? CHART.up : CHART.down, opacity: 0.55}}));
@@ -600,6 +610,18 @@ function candleOption(bars, marker){
     axisLine: {show: false}, axisTick: {show: false},
     splitLine: {lineStyle: {color: CHART.grid}}, axisLabel: {color: CHART.text, fontSize: 11}}, opts);
   const grid = (top, height) => ({left: 62, right: 74, top, height, containLabel: false});
+  // 日线主图纵轴：刻度间隔 = 1×ATR(6)，上下各留一档余量
+  const dailyAxis = (() => {
+    if(!opts.daily) return {};
+    const atr = atr6(bars);
+    if(!atr) return {};
+    let hi = -Infinity, lo = Infinity;
+    bars.forEach(b => { if(b[2] > hi) hi = b[2]; if(b[3] < lo) lo = b[3]; });
+    const last = bars[bars.length - 1][4];
+    const up = Math.ceil((hi - last) / atr) + 1;
+    const dn = Math.ceil((last - lo) / atr) + 1;
+    return {interval: atr, min: last - dn * atr, max: last + up * atr};
+  })();
   // 参考线只画虚线，不带刻度数字
   const ref = values => ({silent: true, symbol: "none", lineStyle: {type: "dashed", color: "#d7dce5"},
     label: {show: false}, data: values.map(y => ({yAxis: y}))});
@@ -625,7 +647,7 @@ function candleOption(bars, marker){
     grid: [grid("6%", "38%"), grid("49%", "12%"), grid("65%", "16%"), grid("84%", "11%")],
     xAxis: [axis(0), axis(1), axis(2), axis(3)],
     yAxis: [
-      yaxis(0, {axisLabel: {color: CHART.text, fontSize: 11, formatter: v => fmt(v, v > 1000 ? 0 : 2)}}),
+      yaxis(0, Object.assign({axisLabel: {color: CHART.text, fontSize: 11, formatter: v => fmt(v, v > 1000 ? 0 : 2)}}, dailyAxis)),
       yaxis(1, {splitNumber: 2, axisLabel: {color: CHART.text, fontSize: 10, formatter: v => v >= 1e4 ? (v / 1e4).toFixed(1) + "万" : v}}),
       yaxis(2, {min: 0, max: 100, splitNumber: 2}),
       yaxis(3, {min: 0, max: 100, splitNumber: 2})
@@ -667,12 +689,12 @@ function candleOption(bars, marker){
   };
 }
 
-function drawCandles(el, bars, marker){
+function drawCandles(el, bars, marker, opts){
   el.innerHTML = "";
   if(!window.echarts){ el.innerHTML = '<div class="empty">图表库 vendor/echarts.min.js 未加载</div>'; return; }
   if(!bars || bars.length < 2){ el.innerHTML = '<div class="empty">数据不足：该周期成熟 bar 少于 2 根</div>'; return; }
   const chart = window.echarts.init(el, null, {renderer: "canvas"});
-  chart.setOption(candleOption(bars, marker));
+  chart.setOption(candleOption(bars, marker, opts));
   drawerCharts.push(chart);
 }
 
@@ -689,11 +711,9 @@ function renderDrawer(){
   if(!x) return;
   disposeCharts();
   const s = x.signal || {};
-  $("drawerTitle").textContent = x.name;
-  $("drawerSub").textContent = `${s.contract || x.symbol} · ${x.family} · 距今 ${s.cross_days == null ? "—" : s.cross_days + "天"} · 价差 ${s.spread == null ? "—" : (s.spread > 0 ? "+" : "") + num(s.spread)} · 量仓比 ${s.volume_oi_ratio == null ? "—" : fmt(s.volume_oi_ratio, 2)} · 每张卡片为蜡烛、成交量与技术指标`;
-  const cards = [["30分钟", s.chart_min30, s.dots_min30, null], ["1小时", s.chart_hourly, s.dots_hourly, crossMarker(s.chart_hourly, s.cross_bars_hourly)], ["日线", s.chart_daily, s.dots_daily, crossMarker(s.chart_daily, s.cross_days)]];
-  $("drawerBody").innerHTML = cards.map((c, i) => `<section class="kcard"><div class="kcard-head"><span class="kcard-title">${c[0]}</span>${dots(c[2])}<span class="kcard-meta" id="kmeta${i}">—</span></div><div class="kchart" id="kchart${i}"></div></section>`).join("");
-  cards.forEach((c, i) => { drawCandles($("kchart" + i), c[1], c[3]); $("kmeta" + i).textContent = chartMeta(c[1]); });
+  const cards = [["30分钟", s.chart_min30, s.dots_min30, null, false], ["1小时", s.chart_hourly, s.dots_hourly, crossMarker(s.chart_hourly, s.cross_bars_hourly), false], ["日线", s.chart_daily, s.dots_daily, crossMarker(s.chart_daily, s.cross_days), true]];
+  $("drawerBody").innerHTML = cards.map((c, i) => `<section class="kcard${c[4] ? " kcard--daily" : ""}"><div class="kcard-head"><span class="kcard-title">${c[0]}</span>${dots(c[2])}<span class="kcard-meta" id="kmeta${i}">—</span></div><div class="kchart" id="kchart${i}"></div></section>`).join("");
+  cards.forEach((c, i) => { drawCandles($("kchart" + i), c[1], c[3], {daily: c[4]}); $("kmeta" + i).textContent = chartMeta(c[1]); });
 }
 
 function openDrawer(code){
@@ -801,7 +821,7 @@ function closeVp(){
 }
 
 document.querySelectorAll("[data-timeframe]").forEach(b=>b.onclick=()=>{state.timeframe=b.dataset.timeframe;document.querySelectorAll("[data-timeframe]").forEach(x=>x.classList.toggle("active",x===b));renderDetail();});
-$("drawerClose").onclick=closeDrawer;$("drawerMask").onclick=closeDrawer;
+$("drawerMask").onclick=closeDrawer;
 $("vpClose").onclick=closeVp;$("vpMask").onclick=closeVp;
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(state.vp)closeVp();else if(state.drawer)closeDrawer();}});
 let resizeTimer;window.addEventListener("resize",()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{renderEnergy();renderDetail();drawerCharts.forEach(c=>c.resize());},150);});
