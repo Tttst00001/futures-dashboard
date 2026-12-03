@@ -610,17 +610,20 @@ function candleOption(bars, marker, opts = {}){
     axisLine: {show: false}, axisTick: {show: false},
     splitLine: {lineStyle: {color: CHART.grid}}, axisLabel: {color: CHART.text, fontSize: 11}}, opts);
   const grid = (top, height) => ({left: 62, right: 74, top, height, containLabel: false});
-  // 日线主图纵轴：刻度间隔 = 1×ATR(6)，上下各留一档余量
+  // 日线主图纵轴：间隔锚定 ATR(6) 的整数倍，纵轴约 6 档避免刻度过密；范围贴合高低点并对齐刻度网格
   const dailyAxis = (() => {
     if(!opts.daily) return {};
     const atr = atr6(bars);
     if(!atr) return {};
     let hi = -Infinity, lo = Infinity;
     bars.forEach(b => { if(b[2] > hi) hi = b[2]; if(b[3] < lo) lo = b[3]; });
-    const last = bars[bars.length - 1][4];
-    const up = Math.ceil((hi - last) / atr) + 1;
-    const dn = Math.ceil((last - lo) / atr) + 1;
-    return {interval: atr, min: last - dn * atr, max: last + up * atr};
+    const range = hi - lo;
+    if(range <= 0) return {};
+    const mult = Math.max(1, Math.ceil(range / (atr * 6)));
+    const interval = atr * mult;
+    const min = Math.floor(lo / interval) * interval - interval * 0.2;
+    const max = Math.ceil(hi / interval) * interval + interval * 0.2;
+    return {interval, min, max, scale: false};
   })();
   // 参考线只画虚线，不带刻度数字
   const ref = values => ({silent: true, symbol: "none", lineStyle: {type: "dashed", color: "#d7dce5"},
