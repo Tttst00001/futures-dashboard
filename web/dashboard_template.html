@@ -141,8 +141,7 @@ tbody tr.has-signal.selected td{background:#eef3ff}
       <p>用连续合约观察同类商品的强弱、热度与联动。重点对照原油、燃料油、沥青、液化气及烯烃/芳烃化工品。</p>
     </div>
     <div class="hero-meta">
-      <div class="generated">数据快照：<span id="generatedAt">__GENERATED_AT__</span></div>
-      <div class="generated" id="autoUpdate">自动更新：工作日 10:05 · 11:20 · 14:20 · 15:05 · 22:05 · 23:05（17:05 更新日线）</div>
+      <div class="generated">60 分钟：<span id="hourlyLatest">—</span> · 日线：<span id="dailyLatest">—</span></div>
       <div class="hero-actions"><button id="updBtn" class="upd-btn" type="button" title="拉取最新构建；若线上还没有新构建，可到 GitHub 立即重算">更新</button><span id="updHint" class="upd-hint"></span></div>
       <div class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">正在检查数据状态</span></div>
     </div>
@@ -459,7 +458,10 @@ function renderOverview(){
   if(best){$("strongFamily").textContent=best.family;$("strongFamilySub").innerHTML=`截面排名 <b class="${cls(best.factor_rank-50)}">${fmt(best.factor_rank,1)}</b> · ${best.up5}涨/${best.down5}跌`;}
   if(worst){$("weakFamily").textContent=worst.family;$("weakFamilySub").innerHTML=`截面排名 <b class="${cls(worst.factor_rank-50)}">${fmt(worst.factor_rank,1)}</b> · ${worst.up5}涨/${worst.down5}跌`;}
   $("coverage").innerHTML=`${o.count}<small> / ${o.total ?? 62} 品种</small>`;
-  $("generatedAt").textContent=new Date(D.generated_at).toLocaleString("zh-CN",{hour12:false});
+  const latestDaily = D.products.map(x=>x.latest_daily).filter(Boolean).sort().pop();
+  const latestHourly = D.products.map(x=>x.latest_hourly).filter(Boolean).sort().pop();
+  $("dailyLatest").textContent = latestDaily || "—";
+  $("hourlyLatest").textContent = latestHourly ? latestHourly.replace("T", " ") : "—";
   const errors=D.status.errors||[],missing=D.missing||[],contractErrors=D.status.contract_errors||[];
   const doneCount=errors.filter(e=>retryStore.items[retryKey(e.symbol,e.period)]).length;
   const pending=errors.filter(e=>!retryStore.items[retryKey(e.symbol,e.period)]);
@@ -869,39 +871,19 @@ function bindUpdateButton(){
     startPoll();
   });
 }
-function renderSchedule(){
-  const el = $("autoUpdate"); if(!el) return;
-  const times = ["10:05","11:20","14:20","15:05","17:05","22:05","23:05"];
-  const now = new Date(); let next = null;
-  for(let d = 0; d <= 8 && !next; d++){
-    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
-    if(day.getDay() === 0 || day.getDay() === 6) continue;
-    for(const t of times){
-      const p = t.split(":").map(Number);
-      const dt = new Date(day.getFullYear(), day.getMonth(), day.getDate(), p[0], p[1], 0, 0);
-      if(dt.getTime() > now.getTime()){ next = `${String(dt.getMonth()+1).padStart(2,"0")}-${String(dt.getDate()).padStart(2,"0")} ${t}`; break; }
-    }
-  }
-  const base = `自动更新：工作日 10:05 · 11:20 · 14:20 · 15:05 · 22:05 · 23:05（17:05 更新日线）${next ? " · 下次 " + next : ""}`;
-  el.textContent = base;
+function watchBuild(){
   fetch("build-info.json", {cache: "no-store"}).then(r => r.ok ? r.json() : null).then(bi => {
-    if(!bi || !bi.event) return;
-    const map = {schedule: "定时计划", push: "推送构建", workflow_dispatch: "手动触发", ticker: "定时调度链", manual: "手动触发"};
-    const modeKey = String(bi.mode || "").split(":")[0];
-    const label = map[modeKey] || (bi.trigger && bi.trigger !== bi.event ? bi.trigger : "") || map[bi.event] || bi.event;
-    el.textContent = base + " · 本次：" + label;
-    if(bi.run_number){
-      window.__buildRun = String(bi.run_number);
-      setInterval(() => {
-        fetch("build-info.json?t=" + Date.now(), {cache: "no-store"}).then(r => r.ok ? r.json() : null).then(nb => {
-          if(nb && nb.run_number && String(nb.run_number) !== window.__buildRun) location.reload();
-        }).catch(() => {});
-      }, 300000);
-    }
+    if(!bi || !bi.run_number) return;
+    window.__buildRun = String(bi.run_number);
+    setInterval(() => {
+      fetch("build-info.json?t=" + Date.now(), {cache: "no-store"}).then(r => r.ok ? r.json() : null).then(nb => {
+        if(nb && nb.run_number && String(nb.run_number) !== window.__buildRun) location.reload();
+      }).catch(() => {});
+    }, 300000);
   }).catch(() => {});
 }
 if(D){
-  renderOverview();updateSignalSummary();renderFamilies();renderTable();renderEnergy();renderDetail();renderSchedule();bindUpdateButton();
+  renderOverview();updateSignalSummary();renderFamilies();renderTable();renderEnergy();renderDetail();watchBuild();bindUpdateButton();
 }else{
   document.body.classList.add("locked-body");
 }
