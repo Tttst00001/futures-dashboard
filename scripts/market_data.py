@@ -112,6 +112,28 @@ def candidate_symbols(code, ref_date, window=MAIN_MONTH_WINDOW):
     return out
 
 
+def contract_month(symbol, code):
+    """合约 YYMM 转成连续月份序号（从 0 起算），用于判断近月/远月。"""
+    match = re.fullmatch(re.escape(code) + r"(\d{2})(\d{2})", symbol or "")
+    if not match:
+        return None
+    return (2000 + int(match.group(1))) * 12 + int(match.group(2)) - 1
+
+
+def forward_symbols(code, symbol, count):
+    """返回 symbol 之后 count 个自然月的合约代码。"""
+    key = contract_month(symbol, code)
+    if key is None:
+        return []
+    return [f"{code}{(key + step) // 12 % 100:02d}{(key + step) % 12 + 1:02d}" for step in range(1, count + 1)]
+
+
+def is_later_contract(symbol, main, code):
+    """次主力必须严格晚于主力：早于或等于主力的合约已进入交割路径，图表没有参考价值。"""
+    key, main_key = contract_month(symbol, code), contract_month(main, code)
+    return key is not None and main_key is not None and key > main_key
+
+
 def rank_contracts(rows_by_symbol, tie_ratio=0.15):
     """按最新一日持仓量排序；前两名持仓接近时，主力改取成交量更大者。
 
@@ -146,10 +168,12 @@ def pick_by_open_interest(rows_by_symbol, tie_ratio=0.15):
     return ranked[0]["contract"] if ranked else None
 
 
-def discover_contracts(product, ref_date, window=MAIN_MONTH_WINDOW):
+def discover_contracts(product, ref_date, window=MAIN_MONTH_WINDOW, ahead_months=6):
+    code = product["code"]
     rows_by_symbol = {}
     failures = []
-    for symbol in candidate_symbols(product["code"], ref_date, window):
+    symbols = candidate_symbols(code, ref_date, window)
+    for symbol in symbols:
         try:
             rows_by_symbol[symbol] = fetch_sina(symbol, "daily")
         except Exception as exc:
@@ -158,7 +182,25 @@ def discover_contracts(product, ref_date, window=MAIN_MONTH_WINDOW):
     if not ranked:
         raise RuntimeError(" ".join(failures) or "没有可用候选合约")
     main = ranked[0]["contract"]
-    secondary = next((item["contract"] for item in ranked[1:] if item["contract"] != main), None)
+    # 主力落在候选窗口尾部时（如 RU 12 月的主力已是次年 05），窗口里没有更远的月份，
+    # 补抓主力之后的月份，否则"次主力"只能取到即将交割的旧合约。
+    main_key = contract_month(main, code)
+    last_key = contract_month(symbols[-1], code)
+    if main_key is not None and last_key is not None and main_key >= last_key - 2:
+        extra = [s for s in forward_symbols(code, main, ahead_months) if s not in rows_by_symbol]
+        for symbol in extra:
+            try:
+                rows_by_symbol[symbol] = fetch_sina(symbol, "daily", retries=0)
+            except Exception:
+                rows_by_symbol.pop(symbol, None)
+        if rows_by_symbol:
+            ranked = rank_contracts(rows_by_symbol)
+            main = ranked[0]["contract"]
+    main = ranked[0]["contract"]
+    secondary = next(
+        (item["contract"] for item in ranked[1:] if is_later_contract(item["contract"], main, code)),
+        None,
+    )
     return {"main": main, "secondary": secondary, "candidates": ranked}
 
 
@@ -177,7 +219,13 @@ def update_main_contracts(products=None, force=False, max_workers=4, ref_date=No
         p for p in selected
         if p["code"] not in contracts or p["code"] not in secondary_contracts
     ]
-    if force or not contracts or not secondary_contracts or missing or not is_fresh(path, 6 * 3600):
+    # 旧缓存里可能留着"次主力早于主力"的错误结果，遇到就重新识别
+    stale_secondary = [
+        p for p in selected
+        if contracts.get(p["code"]) and secondary_contracts.get(p["code"])
+        and not is_later_contract(secondary_contracts[p["code"]], contracts[p["code"]], p["code"])
+    ]
+    if force or not contracts or not secondary_contracts or missing or stale_secondary or not is_fresh(path, 6 * 3600):
         ref_date = ref_date or dt.date.today()
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
             futures = {pool.submit(discover_contracts, p, ref_date): p for p in selected}
@@ -342,7 +390,7 @@ def build_raw_snapshot(products, daily_bars=300, hourly_bars=180, main_daily_bar
             continue
         main = contracts.get(product["code"])
         secondary = secondary_contracts.get(product["code"])
-        if secondary == main:
+        if not main or not secondary or not is_later_contract(secondary, main, product["code"]):
             secondary = None
         items.append({
             **product,
