@@ -56,6 +56,11 @@ body.locked{overflow:hidden}
 .drawer-mask{position:fixed;inset:0;background:rgba(16,26,44,.45);opacity:0;pointer-events:none;transition:opacity .18s;z-index:40}.drawer-mask.open{opacity:1;pointer-events:auto}
 .drawer{position:fixed;top:0;right:0;height:100%;width:90%;background:#fff;box-shadow:-18px 0 44px rgba(31,45,71,.22);transform:translateX(101%);transition:transform .2s ease;z-index:41;display:flex;flex-direction:column}
 .drawer.open{transform:none}
+.drawer-tabs{flex:none;display:flex;align-items:center;gap:8px;padding:12px 18px 0;border-bottom:1px solid var(--line);background:#fff}
+.drawer-tab{border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;line-height:1.4}
+.drawer-tab:hover{border-color:#c9d7f7;color:var(--blue)}
+.drawer-tab.active{background:#eef3ff;border-color:#9bb7fa;color:#23408f}
+.drawer-tab[hidden]{display:none}
 .drawer-body{flex:1 1 auto;min-height:0;overflow:hidden;padding:16px 18px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:14px}
 .kcard{border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:#fff;min-height:0;display:flex;flex-direction:column}
 .kcard--daily{grid-column:1 / -1}
@@ -187,6 +192,10 @@ tbody tr.has-signal.selected td{background:#eef3ff}
 </main>
 <div id="drawerMask" class="drawer-mask"></div>
 <aside id="drawer" class="drawer" aria-hidden="true">
+  <div class="drawer-tabs" id="drawerTabs">
+    <button class="drawer-tab active" id="drawerTabMain" type="button" data-drawer-contract="main">主力</button>
+    <button class="drawer-tab" id="drawerTabSecondary" type="button" data-drawer-contract="secondary" hidden>次主力</button>
+  </div>
   <div id="drawerBody" class="drawer-body"></div>
 </aside>
 <div id="vpMask" class="modal-mask"></div>
@@ -224,7 +233,7 @@ if(authPassed()){
 const ALERT_BY_CODE = {};
 (D?.alerts || []).forEach(a => { ALERT_BY_CODE[a.code] = a; });
 const colors = {"SC":"#3d6fe8","FU":"#d94a45","LU":"#e49b2f","BU":"#8b5cf6","PG":"#15966f","L":"#06b6d4","V":"#f59e0b","PP":"#ec4899","EG":"#6366f1","EB":"#10b981","TA":"#ef4444","PX":"#84cc16","PR":"#78716c"};
-const state = {family:"全部",drawer:null,selected:D?.products.find(x=>x.code==="SC")?.code || D?.products[0]?.code || null,timeframe:"daily",onlySignal:false};
+const state = {family:"全部",drawer:null,drawerContract:"main",selected:D?.products.find(x=>x.code==="SC")?.code || D?.products[0]?.code || null,timeframe:"daily",onlySignal:false};
 const $ = id => document.getElementById(id);
 const fmt = (v,n=2) => v==null||!isFinite(v)?"—":Number(v).toLocaleString("zh-CN",{minimumFractionDigits:n,maximumFractionDigits:n});
 const pct = v => (v>0?"+":"")+fmt(v,2)+"%";
@@ -715,7 +724,18 @@ function renderDrawer(){
   const x = D.products.find(p => p.code === state.drawer);
   if(!x) return;
   disposeCharts();
-  const s = x.signal || {};
+  const hasSecondary = !!x.secondary_signal;
+  if(state.drawerContract === "secondary" && !hasSecondary) state.drawerContract = "main";
+  const isSecondary = state.drawerContract === "secondary";
+  const s = (isSecondary ? x.secondary_signal : x.signal) || {};
+  const mainContract = x.signal?.contract || x.main_contract || "";
+  const secondaryContract = x.secondary_signal?.contract || x.secondary_contract || "";
+  $("drawerTabMain").textContent = mainContract ? `主力 ${mainContract}` : "主力";
+  $("drawerTabSecondary").textContent = secondaryContract ? `次主力 ${secondaryContract}` : "次主力";
+  $("drawerTabSecondary").hidden = !hasSecondary;
+  document.querySelectorAll("[data-drawer-contract]").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.drawerContract === state.drawerContract);
+  });
   const cards = [["30分钟", s.chart_min30, s.dots_min30, null, false], ["1小时", s.chart_hourly, s.dots_hourly, crossMarker(s.chart_hourly, s.cross_bars_hourly), false], ["日线", s.chart_daily, s.dots_daily, crossMarker(s.chart_daily, s.cross_days), true]];
   $("drawerBody").innerHTML = cards.map((c, i) => `<section class="kcard${c[4] ? " kcard--daily" : ""}"><div class="kcard-head"><span class="kcard-title">${c[0]}</span>${dots(c[2])}<span class="kcard-meta" id="kmeta${i}">—</span></div><div class="kchart" id="kchart${i}"></div></section>`).join("");
   cards.forEach((c, i) => { drawCandles($("kchart" + i), c[1], c[3], {daily: c[4]}); $("kmeta" + i).textContent = chartMeta(c[1]); });
@@ -723,6 +743,7 @@ function renderDrawer(){
 
 function openDrawer(code){
   state.drawer = code;
+  state.drawerContract = "main";
   document.body.classList.add("locked");
   $("drawerMask").classList.add("open");
   $("drawer").classList.add("open");
@@ -827,6 +848,10 @@ function closeVp(){
 
 document.querySelectorAll("[data-timeframe]").forEach(b=>b.onclick=()=>{state.timeframe=b.dataset.timeframe;document.querySelectorAll("[data-timeframe]").forEach(x=>x.classList.toggle("active",x===b));renderDetail();});
 $("drawerMask").onclick=closeDrawer;
+document.querySelectorAll("[data-drawer-contract]").forEach(btn=>btn.onclick=()=>{
+  state.drawerContract=btn.dataset.drawerContract;
+  renderDrawer();
+});
 $("vpClose").onclick=closeVp;$("vpMask").onclick=closeVp;
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(state.vp)closeVp();else if(state.drawer)closeDrawer();}});
 let resizeTimer;window.addEventListener("resize",()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{renderEnergy();renderDetail();drawerCharts.forEach(c=>c.resize());},150);});

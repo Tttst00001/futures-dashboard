@@ -512,8 +512,23 @@ def analyze_product(item):
         )
     except Exception as error:  # 单个品种异常不拖垮全市场
         print(f"多周期分析失败 {item.get('symbol')}: {error}")
+
+    secondary_signal = None
+    if item.get("secondary_contract") and item.get("secondary_daily"):
+        secondary_item = {
+            **item,
+            "main_contract": item["secondary_contract"],
+            "main_daily": item["secondary_daily"],
+            "main_hourly": item.get("secondary_hourly") or [],
+            "main_min30": item.get("secondary_min30") or [],
+        }
+        try:
+            secondary_signal = signal_metrics(secondary_item)
+        except Exception as error:
+            print(f"次主力图表分析失败 {item.get('secondary_contract')}: {error}")
+
     return {
-        **{k: item[k] for k in ("code", "name", "symbol", "family", "main_contract")},
+        **{k: item[k] for k in ("code", "name", "symbol", "family", "main_contract", "secondary_contract")},
         "close": last["close"],
         "latest_daily": last["date"],
         "latest_hourly": hourly[-1]["date"] if hourly else None,
@@ -523,6 +538,7 @@ def analyze_product(item):
         "oi_change_5d": oi_change_5d,
         "atr_pct": atr_pct,
         "signal": signal_metrics(item),
+        "secondary_signal": secondary_signal,
         "multiframe": multiframe,
         "ema55": ema55,
         "ema_state": "多头" if last["close"] >= ema55 else "空头",

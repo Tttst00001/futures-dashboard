@@ -112,8 +112,8 @@ def candidate_symbols(code, ref_date, window=MAIN_MONTH_WINDOW):
     return out
 
 
-def pick_by_open_interest(rows_by_symbol, tie_ratio=0.15):
-    """主力 = 最新一日持仓量最大的合约；前两名持仓接近（差值小于 tie_ratio）时取成交量更大者。
+def rank_contracts(rows_by_symbol, tie_ratio=0.15):
+    """按最新一日持仓量排序；前两名持仓接近时，主力改取成交量更大者。
 
     不用单日成交量作主判据：换月期旧合约靠清仓刷量，成交量会短暂虚高——RB2701 在 11-30
     冲到 749,572 手，次日腰斩到 362,706 手，足以把旧合约顶成主力，导致换月滞后一整天。
@@ -126,17 +126,27 @@ def pick_by_open_interest(rows_by_symbol, tie_ratio=0.15):
         last = rows[-1]
         scored.append((symbol, float(last.get("hold") or 0.0), float(last.get("volume") or 0.0)))
     if not scored:
-        return None
+        return []
     scored.sort(key=lambda item: (item[1], item[2]), reverse=True)
-    best = scored[0]
-    if len(scored) > 1 and best[1] > 0:
-        runner_up = scored[1]
+    main = scored[0][0]
+    if len(scored) > 1 and scored[0][1] > 0:
+        best, runner_up = scored[0], scored[1]
         if (best[1] - runner_up[1]) / best[1] < tie_ratio:
-            return best[0] if best[2] >= runner_up[2] else runner_up[0]
-    return best[0]
+            main = runner_up[0] if runner_up[2] >= best[2] else best[0]
+    ordered = [item for item in scored if item[0] == main]
+    ordered.extend(item for item in scored if item[0] != main)
+    return [
+        {"contract": symbol, "open_interest": hold, "volume": volume}
+        for symbol, hold, volume in ordered
+    ]
 
 
-def discover_main_contract(product, ref_date, window=MAIN_MONTH_WINDOW):
+def pick_by_open_interest(rows_by_symbol, tie_ratio=0.15):
+    ranked = rank_contracts(rows_by_symbol, tie_ratio)
+    return ranked[0]["contract"] if ranked else None
+
+
+def discover_contracts(product, ref_date, window=MAIN_MONTH_WINDOW):
     rows_by_symbol = {}
     failures = []
     for symbol in candidate_symbols(product["code"], ref_date, window):
@@ -144,26 +154,39 @@ def discover_main_contract(product, ref_date, window=MAIN_MONTH_WINDOW):
             rows_by_symbol[symbol] = fetch_sina(symbol, "daily")
         except Exception as exc:
             failures.append(f"{symbol}:{exc}")
-    best = pick_by_open_interest(rows_by_symbol)
-    if best is None:
+    ranked = rank_contracts(rows_by_symbol)
+    if not ranked:
         raise RuntimeError(" ".join(failures) or "没有可用候选合约")
-    return best
+    main = ranked[0]["contract"]
+    secondary = next((item["contract"] for item in ranked[1:] if item["contract"] != main), None)
+    return {"main": main, "secondary": secondary, "candidates": ranked}
+
+
+def discover_main_contract(product, ref_date, window=MAIN_MONTH_WINDOW):
+    return discover_contracts(product, ref_date, window)["main"]
 
 
 def update_main_contracts(products=None, force=False, max_workers=4, ref_date=None):
     path = MARKET_DATA_DIR / "main_contract.json"
     cache = load_json(path, {}) or {}
     contracts = dict(cache.get("contracts") or {})
+    secondary_contracts = dict(cache.get("secondary_contracts") or {})
     errors = []
-    if force or not contracts or not is_fresh(path, 6 * 3600):
+    selected = PRODUCTS if products is None else products
+    missing = [
+        p for p in selected
+        if p["code"] not in contracts or p["code"] not in secondary_contracts
+    ]
+    if force or not contracts or not secondary_contracts or missing or not is_fresh(path, 6 * 3600):
         ref_date = ref_date or dt.date.today()
-        selected = PRODUCTS if products is None else products
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-            futures = {pool.submit(discover_main_contract, p, ref_date): p for p in selected}
+            futures = {pool.submit(discover_contracts, p, ref_date): p for p in selected}
             for future in concurrent.futures.as_completed(futures):
                 product = futures[future]
                 try:
-                    contracts[product["code"]] = future.result()
+                    result = future.result()
+                    contracts[product["code"]] = result["main"]
+                    secondary_contracts[product["code"]] = result.get("secondary")
                 except Exception as exc:
                     errors.append({"code": product["code"], "error": str(exc)})
         if errors:
@@ -174,12 +197,19 @@ def update_main_contracts(products=None, force=False, max_workers=4, ref_date=No
                 if product is None:
                     continue
                 try:
-                    contracts[product["code"]] = discover_main_contract(product, ref_date)
+                    result = discover_contracts(product, ref_date)
+                    contracts[product["code"]] = result["main"]
+                    secondary_contracts[product["code"]] = result.get("secondary")
                     errors.remove(item)
                 except Exception as exc:
                     item["error"] = str(exc)
-        atomic_json(path, {"generated_at": now_iso(), "ref_date": str(ref_date), "contracts": contracts})
-    return contracts, errors
+        atomic_json(path, {
+            "generated_at": now_iso(),
+            "ref_date": str(ref_date),
+            "contracts": contracts,
+            "secondary_contracts": secondary_contracts,
+        })
+    return contracts, secondary_contracts, errors
 
 
 def cache_path(symbol, period):
@@ -243,14 +273,17 @@ def update_market(symbols=None, force=False, max_workers=4):
     if missing:
         raise ValueError("未知品种: " + ", ".join(sorted(missing)))
     MARKET_DATA_DIR.mkdir(parents=True, exist_ok=True)
-    contracts, contract_errors = update_main_contracts(selected, force, max_workers)
+    contracts, secondary_contracts, contract_errors = update_main_contracts(selected, force, max_workers)
     jobs = []
     for product in selected:
         jobs.append((product["symbol"], "daily"))
         jobs.append((product["symbol"], "60"))
         main = contracts.get(product["code"])
+        secondary = secondary_contracts.get(product["code"])
         if main:
             jobs.extend([(main, "daily"), (main, "60"), (main, "30")])
+        if secondary and secondary != main:
+            jobs.extend([(secondary, "daily"), (secondary, "60"), (secondary, "30")])
     results = run_jobs(jobs, force, max_workers)
     for attempt in range(1, RETRY_PASSES + 1):
         failed = sorted({(r["symbol"], r["period"]) for r in results if r["status"] in ("stale", "error")})
@@ -275,6 +308,7 @@ def update_market(symbols=None, force=False, max_workers=4):
         "generated_at": now_iso(),
         "selected_count": len(selected),
         "main_contracts": contracts,
+        "secondary_contracts": secondary_contracts,
         "contract_errors": contract_errors,
         "errors": errors,
     })
@@ -296,7 +330,9 @@ def tail(symbol, period, bars=None):
 
 def build_raw_snapshot(products, daily_bars=300, hourly_bars=180, main_daily_bars=None, main_intraday_bars=1023):
     manifest = load_json(MARKET_DATA_DIR / "manifest.json", {})
-    contracts = manifest.get("main_contracts") or (load_json(MARKET_DATA_DIR / "main_contract.json", {}) or {}).get("contracts", {})
+    contract_cache = load_json(MARKET_DATA_DIR / "main_contract.json", {}) or {}
+    contracts = manifest.get("main_contracts") or contract_cache.get("contracts", {})
+    secondary_contracts = manifest.get("secondary_contracts") or contract_cache.get("secondary_contracts", {})
     items = []
     missing = []
     for product in products:
@@ -305,14 +341,21 @@ def build_raw_snapshot(products, daily_bars=300, hourly_bars=180, main_daily_bar
             missing.append(product["symbol"])
             continue
         main = contracts.get(product["code"])
+        secondary = secondary_contracts.get(product["code"])
+        if secondary == main:
+            secondary = None
         items.append({
             **product,
             "main_contract": main,
+            "secondary_contract": secondary,
             "daily": daily[-daily_bars:],
             "hourly": load_json(cache_path(product["symbol"], "60"), [])[-hourly_bars:],
             "main_daily": tail(main, "daily", main_daily_bars),
             "main_hourly": tail(main, "60", main_intraday_bars),
             "main_min30": tail(main, "30", main_intraday_bars),
+            "secondary_daily": tail(secondary, "daily", main_daily_bars),
+            "secondary_hourly": tail(secondary, "60", main_intraday_bars),
+            "secondary_min30": tail(secondary, "30", main_intraday_bars),
         })
     return {
         "generated_at": now_iso(),
