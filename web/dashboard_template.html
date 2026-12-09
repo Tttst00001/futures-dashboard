@@ -633,14 +633,26 @@ function completedTrendPips(bars, limit = 3, gridTopPx = 0){
     if(!isFinite(extreme)) continue;
     const pips = extreme - startClose; // 上涨为正、下跌为负
     if(Math.abs(pips) < 0.05) continue;
-    // 固定在色块内部右上角：y 用纵轴 max，再下移到色块上沿内侧（留 8px 间距）。
-    // gridTopPx 仅用于换算，实际偏移为正（向下）。
+    // 固定在色块内部右上角：y 用纵轴 max，下移到上沿内侧。
+    // 涨跌配色胶囊：淡红/淡绿底 + 同色系文字，圆角、细描边，像盈亏徽章。
+    const up = pips > 0;
     segs.push({
       coord: [b, "max"],
       symbol: "circle",
       symbolSize: 1,
       itemStyle: {color: "transparent"},
-      label: {show: true, align: "right", verticalAlign: "top", offset: [0, 8]},
+      label: {
+        show: true, align: "right", verticalAlign: "top", offset: [0, 8],
+        color: up ? "#c0392b" : "#1e8e6a",
+        fontSize: 12, fontWeight: 700,
+        backgroundColor: up ? "rgba(217,74,69,.10)" : "rgba(21,150,111,.10)",
+        borderColor: up ? "rgba(217,74,69,.28)" : "rgba(21,150,111,.28)",
+        borderWidth: 1, borderRadius: 6, padding: [3, 8],
+        formatter: p => {
+          const v = (p.data && p.data.pips != null) ? p.data.pips : p.value;
+          return (v > 0 ? "+" : "") + fmt(v, Math.abs(v) >= 100 ? 0 : 1);
+        }
+      },
       value: (pips > 0 ? "+" : "") + fmt(pips, Math.abs(pips) >= 100 ? 0 : 1),
       pips
     });
@@ -748,11 +760,8 @@ function candleOption(bars, marker, opts = {}){
            itemStyle: {color: CROSS_MARK.dot, borderColor: "#fff", borderWidth: 1.6,
              shadowBlur: 8, shadowColor: "rgba(22,104,220,.45)"}}] : [];
          if(!pips.length && !cross.length) return undefined;
-         return {silent: true, z: 5,
-           label: {show: true, color: "#8a94a6", fontSize: 14, fontWeight: 600, opacity: 0.75,
-             backgroundColor: "rgba(255,255,255,.65)", borderRadius: 4, padding: [2, 5],
-             formatter: p => p.value},
-           data: pips.concat(cross)};
+         // 每个水印自带涨跌配色 label；交叉蓝点 label 关闭，故顶层不再设统一 label
+         return {silent: true, z: 5, data: pips.concat(cross)};
        })()},
       {name: "成交量", type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: vols, barMaxWidth: 11},
       {name: "K", type: "line", xAxisIndex: 2, yAxisIndex: 2, data: line(6), showSymbol: false, lineStyle: {width: 1.4, color: CHART.K}},
