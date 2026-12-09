@@ -633,14 +633,14 @@ function completedTrendPips(bars, limit = 3, gridTopPx = 0){
     if(!isFinite(extreme)) continue;
     const pips = extreme - startClose; // 上涨为正、下跌为负
     if(Math.abs(pips) < 0.05) continue;
-    // 固定在色块右上角、绘图区最顶端：y 用纵轴 max，再按网格顶部像素上移，
-    // 使文字基线贴近色块上沿；gridTopPx 由调用方按容器高度换算。
+    // 固定在色块内部右上角：y 用纵轴 max，再下移到色块上沿内侧（留 8px 间距）。
+    // gridTopPx 仅用于换算，实际偏移为正（向下）。
     segs.push({
       coord: [b, "max"],
       symbol: "circle",
       symbolSize: 1,
       itemStyle: {color: "transparent"},
-      label: {show: true, align: "right", verticalAlign: "top", offset: [0, -(gridTopPx + 22)]},
+      label: {show: true, align: "right", verticalAlign: "top", offset: [0, 8]},
       value: (pips > 0 ? "+" : "") + fmt(pips, Math.abs(pips) >= 100 ? 0 : 1),
       pips
     });
