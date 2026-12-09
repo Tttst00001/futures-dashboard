@@ -619,25 +619,24 @@ function completedTrendPips(bars, limit = 3){
     const startClose = bars[a - 1] ? bars[a - 1][4] : bars[a][1];
     if(startClose == null) continue;
     const bull = isUp(a);
-    let extremeIdx = a, extreme = bull ? -Infinity : Infinity;
+    let extreme = bull ? -Infinity : Infinity;
     for(let i = a; i <= b; i++){
       const px = bull ? bars[i][2] : bars[i][3];
       if(px == null) continue;
-      if(bull ? px > extreme : px < extreme){ extreme = px; extremeIdx = i; }
+      if(bull ? px > extreme : px < extreme) extreme = px;
     }
     if(!isFinite(extreme)) continue;
     // 前收→段内极值：多段取最高（正），空段取最低（负，下跌点数）
     const pips = extreme - startClose;
     if(Math.abs(pips) < 0.05) continue;
-    // 水印放在段内极值 K 线的外侧（多段在高点上方、空段在低点下方），避免压住 K 线
-    const y = extreme;
+    // 水印统一放在该段右上角：段末 K 线高点上方，文字右对齐，避免压住 K 线
+    const endHigh = bars[b][2] != null ? bars[b][2] : extreme;
     segs.push({
-      coord: [extremeIdx, y],
+      coord: [b, endHigh],
       symbol: "circle",
       symbolSize: 1,
       itemStyle: {color: "transparent"},
-      label: {show: true},
-      symbolOffset: [0, bull ? -16 : 18],
+      label: {show: true, align: "right", verticalAlign: "bottom", offset: [0, -6]},
       value: (pips > 0 ? "+" : "") + fmt(pips, Math.abs(pips) >= 100 ? 0 : 1),
       pips
     });
