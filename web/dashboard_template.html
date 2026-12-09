@@ -602,6 +602,49 @@ function crossMarker(bars, ago){
 }
 const drawerCharts = [];
 
+// 已走完的 KDJ 趋势段：相邻两次 K/D 交叉之间为一段，最后一次交叉之后是进行中、不计入。
+// 盈亏点数取段内极值：多段=起点前收→段内最高（高），空段=起点前收→段内最低（低），
+// 即"这段趋势最多能吃到的点数"。只取最近 3 段，返回 ECharts markPoint 数据。
+function completedTrendPips(bars, limit = 3){
+  if(!bars || bars.length < 3) return [];
+  const isUp = i => bars[i][6] > bars[i][7];
+  const crosses = [];
+  for(let i = 1; i < bars.length; i++){
+    if(isUp(i) !== isUp(i - 1)) crosses.push(i);
+  }
+  if(crosses.length < 2) return [];
+  const segs = [];
+  for(let k = 0; k + 1 < crosses.length; k++){
+    const a = crosses[k], b = crosses[k + 1];
+    const startClose = bars[a - 1] ? bars[a - 1][4] : bars[a][1];
+    if(startClose == null) continue;
+    const bull = isUp(a);
+    let extremeIdx = a, extreme = bull ? -Infinity : Infinity;
+    for(let i = a; i <= b; i++){
+      const px = bull ? bars[i][2] : bars[i][3];
+      if(px == null) continue;
+      if(bull ? px > extreme : px < extreme){ extreme = px; extremeIdx = i; }
+    }
+    if(!isFinite(extreme)) continue;
+    // 前收→段内极值：多段取最高（正），空段取最低（负，下跌点数）
+    const pips = extreme - startClose;
+    if(Math.abs(pips) < 0.05) continue;
+    // 水印放在段内极值 K 线的外侧（多段在高点上方、空段在低点下方），避免压住 K 线
+    const y = extreme;
+    segs.push({
+      coord: [extremeIdx, y],
+      symbol: "circle",
+      symbolSize: 1,
+      itemStyle: {color: "transparent"},
+      label: {show: true},
+      symbolOffset: [0, bull ? -16 : 18],
+      value: (pips > 0 ? "+" : "") + fmt(pips, Math.abs(pips) >= 100 ? 0 : 1),
+      pips
+    });
+  }
+  return segs.slice(-limit);
+}
+
 // ATR(6)：口径与后端止损一致——最近 6 根 TR 简单均值，TR=max(高低差, |高-前收|, |低-前收|)
 function atr6(bars){
   if(!bars || bars.length < 7) return null;
@@ -690,15 +733,22 @@ function candleOption(bars, marker, opts = {}){
        }},
       {name: "K线", type: "candlestick", xAxisIndex: 0, yAxisIndex: 0, data: ohlc,
        itemStyle: {color: CHART.up, color0: CHART.down, borderColor: CHART.up, borderColor0: CHART.down},
-       ...(marker ? {
-         markLine: {silent: true, symbol: "none", label: {show: false},
-           lineStyle: {color: CROSS_MARK.line, width: 1.8, type: "solid", opacity: 1},
-           data: [{yAxis: marker.close}]},
-         markPoint: {silent: true, symbol: "circle", symbolSize: 11, label: {show: false},
+       markLine: marker ? {silent: true, symbol: "none", label: {show: false},
+         lineStyle: {color: CROSS_MARK.line, width: 1.8, type: "solid", opacity: 1},
+         data: [{yAxis: marker.close}]} : undefined,
+       markPoint: (() => {
+         const pips = opts.daily ? completedTrendPips(bars) : [];
+         const cross = marker ? [{coord: [marker.index, marker.high], symbolOffset: [0, -12], value: marker.close,
+           symbol: "circle", symbolSize: 11, label: {show: false},
            itemStyle: {color: CROSS_MARK.dot, borderColor: "#fff", borderWidth: 1.6,
-             shadowBlur: 8, shadowColor: "rgba(22,104,220,.45)"},
-           data: [{coord: [marker.index, marker.high], symbolOffset: [0, -12], value: marker.close}]}
-       } : {})},
+             shadowBlur: 8, shadowColor: "rgba(22,104,220,.45)"}}] : [];
+         if(!pips.length && !cross.length) return undefined;
+         return {silent: true, z: 5,
+           label: {show: true, color: "#8a94a6", fontSize: 14, fontWeight: 600, opacity: 0.75,
+             backgroundColor: "rgba(255,255,255,.65)", borderRadius: 4, padding: [2, 5],
+             formatter: p => p.value},
+           data: pips.concat(cross)};
+       })()},
       {name: "成交量", type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: vols, barMaxWidth: 11},
       {name: "K", type: "line", xAxisIndex: 2, yAxisIndex: 2, data: line(6), showSymbol: false, lineStyle: {width: 1.4, color: CHART.K}},
       {name: "D", type: "line", xAxisIndex: 2, yAxisIndex: 2, data: line(7), showSymbol: false, lineStyle: {width: 1.4, color: CHART.D}},
