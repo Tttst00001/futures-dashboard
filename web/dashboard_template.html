@@ -603,8 +603,10 @@ function crossMarker(bars, ago){
 const drawerCharts = [];
 
 // 已走完的 KDJ 趋势段：相邻两次 K/D 交叉之间为一段，最后一次交叉之后是进行中、不计入。
-// 盈亏点数取段内极值：多段=起点前收→段内最高（高），空段=起点前收→段内最低（低），
-// 即"这段趋势最多能吃到的点数"。只取最近 3 段，返回 ECharts markPoint 数据。
+// 盈亏点数按价格实际方向取段内极值：上涨段=起点前收→段内最高（正），
+// 下跌段=起点前收→段内最低（负）。方向以段内净涨跌（末收-前收）为准，
+// 避免 KDJ 反复交叉导致"价格在跌却显示正点数"。只取最近 3 段。
+// 水印固定在该段色块右上角（段末日期、图表顶部），不随 K 线高低移动。
 function completedTrendPips(bars, limit = 3){
   if(!bars || bars.length < 3) return [];
   const isUp = i => bars[i][6] > bars[i][7];
@@ -617,8 +619,10 @@ function completedTrendPips(bars, limit = 3){
   for(let k = 0; k + 1 < crosses.length; k++){
     const a = crosses[k], b = crosses[k + 1];
     const startClose = bars[a - 1] ? bars[a - 1][4] : bars[a][1];
-    if(startClose == null) continue;
-    const bull = isUp(a);
+    const endClose = bars[b][4];
+    if(startClose == null || endClose == null) continue;
+    // 净涨跌定方向：末收高于前收视为上涨段，否则下跌段
+    const bull = endClose >= startClose;
     let extreme = bull ? -Infinity : Infinity;
     for(let i = a; i <= b; i++){
       const px = bull ? bars[i][2] : bars[i][3];
@@ -626,17 +630,14 @@ function completedTrendPips(bars, limit = 3){
       if(bull ? px > extreme : px < extreme) extreme = px;
     }
     if(!isFinite(extreme)) continue;
-    // 前收→段内极值：多段取最高（正），空段取最低（负，下跌点数）
-    const pips = extreme - startClose;
+    const pips = extreme - startClose; // 上涨为正、下跌为负
     if(Math.abs(pips) < 0.05) continue;
-    // 水印统一放在该段右上角：段末 K 线高点上方，文字右对齐，避免压住 K 线
-    const endHigh = bars[b][2] != null ? bars[b][2] : extreme;
     segs.push({
-      coord: [b, endHigh],
+      coord: [b, "max"],
       symbol: "circle",
       symbolSize: 1,
       itemStyle: {color: "transparent"},
-      label: {show: true, align: "right", verticalAlign: "bottom", offset: [0, -6]},
+      label: {show: true, align: "right", verticalAlign: "top", offset: [0, 8]},
       value: (pips > 0 ? "+" : "") + fmt(pips, Math.abs(pips) >= 100 ? 0 : 1),
       pips
     });
