@@ -376,11 +376,33 @@ def tail(symbol, period, bars=None):
     return rows if bars is None else rows[-bars:]
 
 
+def closed_intraday(rows, now=None):
+    """只留已经收完的分钟 K。
+
+    新浪的 60/30 分钟线按区间结束时刻打戳，正在走的那根一开盘就带着"未来"
+    时间返回（10:05 抓到的最后一根标的是 11:15）。这里按"时间戳晚于当前时刻
+    的一律丢掉"逐根过滤，与 market_multiframe.trim_incomplete 同一口径，只是
+    不依赖"只有最后一根超前"这个前提。
+    """
+    now = now or dt.datetime.now()
+    keep = []
+    for row in rows or []:
+        try:
+            stamp = dt.datetime.fromisoformat(str(row.get("date")))
+        except (TypeError, ValueError):
+            keep.append(row)
+            continue
+        if stamp <= now:
+            keep.append(row)
+    return keep
+
+
 def build_raw_snapshot(products, daily_bars=300, hourly_bars=180, main_daily_bars=None, main_intraday_bars=1023):
     manifest = load_json(MARKET_DATA_DIR / "manifest.json", {})
     contract_cache = load_json(MARKET_DATA_DIR / "main_contract.json", {}) or {}
     contracts = manifest.get("main_contracts") or contract_cache.get("contracts", {})
     secondary_contracts = manifest.get("secondary_contracts") or contract_cache.get("secondary_contracts", {})
+    now = dt.datetime.now()
     items = []
     missing = []
     for product in products:
@@ -397,13 +419,13 @@ def build_raw_snapshot(products, daily_bars=300, hourly_bars=180, main_daily_bar
             "main_contract": main,
             "secondary_contract": secondary,
             "daily": daily[-daily_bars:],
-            "hourly": load_json(cache_path(product["symbol"], "60"), [])[-hourly_bars:],
+            "hourly": closed_intraday(load_json(cache_path(product["symbol"], "60"), [])[-hourly_bars:], now),
             "main_daily": tail(main, "daily", main_daily_bars),
-            "main_hourly": tail(main, "60", main_intraday_bars),
-            "main_min30": tail(main, "30", main_intraday_bars),
+            "main_hourly": closed_intraday(tail(main, "60", main_intraday_bars), now),
+            "main_min30": closed_intraday(tail(main, "30", main_intraday_bars), now),
             "secondary_daily": tail(secondary, "daily", main_daily_bars),
-            "secondary_hourly": tail(secondary, "60", main_intraday_bars),
-            "secondary_min30": tail(secondary, "30", main_intraday_bars),
+            "secondary_hourly": closed_intraday(tail(secondary, "60", main_intraday_bars), now),
+            "secondary_min30": closed_intraday(tail(secondary, "30", main_intraday_bars), now),
         })
     return {
         "generated_at": now_iso(),

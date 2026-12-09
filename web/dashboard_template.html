@@ -423,6 +423,13 @@ function sinaJsonp(symbol, period, timeout = 25000) {
     document.head.appendChild(script);
   });
 }
+function dropUnclosed(rows) {
+  /* 新浪按区间结束时刻打戳，正在走的那根带着"未来"时间返回；只留已收完的，和服务器同口径 */
+  const pad = n => String(n).padStart(2, "0"), d = new Date();
+  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} `
+    + `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return rows.filter(r => String(r.date) <= stamp);
+}
 function normalizeSina(rows) {
   return rows.map(r => ({
     date: String(r.d),
@@ -436,7 +443,7 @@ async function retryOne(symbol, period) {
   if (retryBusy.has(key)) return;
   retryBusy.add(key); delete retryErrors[key]; renderOverview();
   try {
-    const rows = normalizeSina(await sinaJsonp(symbol, period));
+    const rows = dropUnclosed(normalizeSina(await sinaJsonp(symbol, period)));
     if (rows.length < 40) throw new Error("新浪返回数据过少（" + rows.length + " 根）");
     const product = productForSymbol(symbol);
     if (!product) throw new Error("页面里找不到 " + symbol + " 对应品种");
