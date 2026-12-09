@@ -624,37 +624,38 @@ function completedTrendPips(bars, limit = 3, gridTopPx = 0){
     if(startClose == null || endClose == null) continue;
     // 净涨跌定方向：末收高于前收视为上涨段，否则下跌段
     const bull = endClose >= startClose;
-    let extreme = bull ? -Infinity : Infinity;
+    let extreme = bull ? -Infinity : Infinity, extremeIdx = a;
     for(let i = a; i <= b; i++){
       const px = bull ? bars[i][2] : bars[i][3];
       if(px == null) continue;
-      if(bull ? px > extreme : px < extreme) extreme = px;
+      if(bull ? px > extreme : px < extreme){ extreme = px; extremeIdx = i; }
     }
     if(!isFinite(extreme)) continue;
     const pips = extreme - startClose; // 上涨为正、下跌为负
     if(Math.abs(pips) < 0.05) continue;
-    // 固定在色块内部右上角：y 用纵轴 max，下移到上沿内侧。
-    // 涨跌配色胶囊：淡红/淡绿底 + 同色系文字，圆角、细描边，像盈亏徽章。
+    // 固定在色块内部右上角：极简标注——涨跌色细字 + 同色短下划线，无填充无描边。
     const up = pips > 0;
+    const txt = (pips > 0 ? "+" : "") + fmt(pips, Math.abs(pips) >= 100 ? 0 : 1);
     segs.push({
       coord: [b, "max"],
       symbol: "circle",
       symbolSize: 1,
       itemStyle: {color: "transparent"},
       label: {
-        show: true, align: "right", verticalAlign: "top", offset: [0, 8],
+        show: true, align: "right", verticalAlign: "top", offset: [0, 10],
         color: up ? "#c0392b" : "#1e8e6a",
-        fontSize: 12, fontWeight: 700,
-        backgroundColor: up ? "rgba(217,74,69,.10)" : "rgba(21,150,111,.10)",
-        borderColor: up ? "rgba(217,74,69,.28)" : "rgba(21,150,111,.28)",
-        borderWidth: 1, borderRadius: 6, padding: [3, 8],
-        formatter: p => {
-          const v = (p.data && p.data.pips != null) ? p.data.pips : p.value;
-          return (v > 0 ? "+" : "") + fmt(v, Math.abs(v) >= 100 ? 0 : 1);
+        fontSize: 13, fontWeight: 600,
+        textBorderColor: "rgba(255,255,255,.85)", textBorderWidth: 3,
+        formatter: `{a|${txt}}\n{l|}`,
+        rich: {
+          a: {color: up ? "#c0392b" : "#1e8e6a", fontSize: 13, fontWeight: 600, lineHeight: 18},
+          l: {width: 26, height: 2, backgroundColor: up ? "rgba(217,74,69,.55)" : "rgba(21,150,111,.55)",
+            borderRadius: 1, padding: [3, 0, 0, 0]}
         }
       },
-      value: (pips > 0 ? "+" : "") + fmt(pips, Math.abs(pips) >= 100 ? 0 : 1),
-      pips
+      value: txt,
+      pips,
+      extremeIdx, extreme
     });
   }
   return segs.slice(-limit);
