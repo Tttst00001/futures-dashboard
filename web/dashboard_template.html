@@ -606,8 +606,9 @@ const drawerCharts = [];
 // 盈亏点数按价格实际方向取段内极值：上涨段=起点前收→段内最高（正），
 // 下跌段=起点前收→段内最低（负）。方向以段内净涨跌（末收-前收）为准，
 // 避免 KDJ 反复交叉导致"价格在跌却显示正点数"。只取最近 3 段。
-// 水印固定在该段色块右上角（段末日期、图表顶部），不随 K 线高低移动。
-function completedTrendPips(bars, limit = 3){
+// 水印固定在该段色块右上角（段末日期、绘图区顶部），不随 K 线高低移动。
+// gridTopPx：主图网格顶部相对容器的像素距离，用于把文字精确贴到色块上沿。
+function completedTrendPips(bars, limit = 3, gridTopPx = 0){
   if(!bars || bars.length < 3) return [];
   const isUp = i => bars[i][6] > bars[i][7];
   const crosses = [];
@@ -632,12 +633,14 @@ function completedTrendPips(bars, limit = 3){
     if(!isFinite(extreme)) continue;
     const pips = extreme - startClose; // 上涨为正、下跌为负
     if(Math.abs(pips) < 0.05) continue;
+    // 固定在色块右上角、绘图区最顶端：y 用纵轴 max，再按网格顶部像素上移，
+    // 使文字基线贴近色块上沿；gridTopPx 由调用方按容器高度换算。
     segs.push({
       coord: [b, "max"],
       symbol: "circle",
       symbolSize: 1,
       itemStyle: {color: "transparent"},
-      label: {show: true, align: "right", verticalAlign: "top", offset: [0, 8]},
+      label: {show: true, align: "right", verticalAlign: "top", offset: [0, -(gridTopPx + 22)]},
       value: (pips > 0 ? "+" : "") + fmt(pips, Math.abs(pips) >= 100 ? 0 : 1),
       pips
     });
@@ -659,6 +662,8 @@ function atr6(bars){
 }
 
 function candleOption(bars, marker, opts = {}){
+  // 主图网格 top:6%，按容器高度换算像素，供水印贴色块上沿
+  const gridTopPx = opts.chartHeight ? opts.chartHeight * 0.06 : 0;
   const times = bars.map(b => b[0]);
   const ohlc = bars.map(b => [b[1], b[4], b[3], b[2]]);
   const vols = bars.map(b => ({value: b[5], itemStyle: {color: b[4] >= b[1] ? CHART.up : CHART.down, opacity: 0.55}}));
@@ -737,7 +742,7 @@ function candleOption(bars, marker, opts = {}){
          lineStyle: {color: CROSS_MARK.line, width: 1.8, type: "solid", opacity: 1},
          data: [{yAxis: marker.close}]} : undefined,
        markPoint: (() => {
-         const pips = opts.daily ? completedTrendPips(bars) : [];
+         const pips = opts.daily ? completedTrendPips(bars, 3, gridTopPx) : [];
          const cross = marker ? [{coord: [marker.index, marker.high], symbolOffset: [0, -12], value: marker.close,
            symbol: "circle", symbolSize: 11, label: {show: false},
            itemStyle: {color: CROSS_MARK.dot, borderColor: "#fff", borderWidth: 1.6,
@@ -765,7 +770,7 @@ function drawCandles(el, bars, marker, opts){
   if(!window.echarts){ el.innerHTML = '<div class="empty">图表库 vendor/echarts.min.js 未加载</div>'; return; }
   if(!bars || bars.length < 2){ el.innerHTML = '<div class="empty">数据不足：该周期成熟 bar 少于 2 根</div>'; return; }
   const chart = window.echarts.init(el, null, {renderer: "canvas"});
-  chart.setOption(candleOption(bars, marker, opts));
+  chart.setOption(candleOption(bars, marker, Object.assign({chartHeight: el.clientHeight}, opts)));
   drawerCharts.push(chart);
 }
 
