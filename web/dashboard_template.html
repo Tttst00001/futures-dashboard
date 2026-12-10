@@ -330,22 +330,21 @@ function smaEwm(values, n, m) {
   }
   return out;
 }
-function kdjSeries(rows, n = 21, m1 = 21, m2 = 21) {
-  const len = rows.length;
-  if (len < n) return [];
-  const rsv = new Array(len).fill(NaN);
-  for (let i = n - 1; i < len; i++) {
+function kdjSeries(rows, n = 21, m1 = 21, m2 = 21, seed = 50) {
+  /* 与 market_indicators.kdj 同口径：从第一根起递推，不足 n 根时窗口取已有全部，K/D 初值 50 */
+  const len = rows.length, out = [];
+  if (!len) return out;
+  let pk = seed, pd = seed;
+  for (let i = 0; i < len; i++) {
     let hh = -Infinity, ll = Infinity;
-    for (let k = i - n + 1; k <= i; k++) {
+    for (let k = Math.max(0, i - n + 1); k <= i; k++) {
       if (rows[k].high > hh) hh = rows[k].high;
       if (rows[k].low < ll) ll = rows[k].low;
     }
-    rsv[i] = hh === ll ? 0 : (rows[i].close - ll) / (hh - ll) * 100;
-  }
-  const K = smaEwm(rsv, m1, 1), D = smaEwm(K, m2, 1), out = [];
-  for (let i = 0; i < len; i++) {
-    if (!isFinite(K[i]) || !isFinite(D[i])) continue;
-    out.push({i, K: K[i], D: D[i], J: 3 * K[i] - 2 * D[i]});
+    const rsv = hh === ll ? 50 : (rows[i].close - ll) / (hh - ll) * 100;
+    pk = (rsv + (m1 - 1) * pk) / m1;
+    pd = (pk + (m2 - 1) * pd) / m2;
+    out.push({i, K: pk, D: pd, J: 3 * pk - 2 * pd});
   }
   return out;
 }
