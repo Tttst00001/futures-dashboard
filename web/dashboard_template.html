@@ -778,6 +778,13 @@ function brooksRead(bars){
     const broken = dir === 0 ? last[4] > vEnd : last[4] < vEnd;
     trendline = {i1: a.i, p1: a.p, i2: b.i, p2: b.p, vEnd, broken};
   }
+  // 精版：降低高点/抬高低点结构链（最多3点），供图上画虚线链+价格标签
+  let struct = null;
+  if(trendline){
+    const chain = pts.filter(p => p.kind === (dir === 0 ? "H" : "L")).slice(-3);
+    const mono = chain.every((p, k) => k === 0 || (dir === 0 ? p.p < chain[k - 1].p : p.p > chain[k - 1].p));
+    if(mono && chain.length >= 2) struct = chain;
+  }
   // 回调尝试计数：从最近一个顺势极值（空头=最低点）之后数"反向突破前根极值"的次数
   let attempts = 0, lastAttempt = null, start = n - 1;
   if(dir !== null){
@@ -813,13 +820,15 @@ function brooksRead(bars){
     }
   }
   const r2 = v => Math.round(v * 100) / 100;
+  const zoneName = legs.length >= 2 ? (dir === 0 ? "L2反弹区" : "L2回调区") : "等待区";
   let tag, cls, note, plan = null;
   if(dir === null){
     tag = "震荡"; cls = "flat";
     note = `趋势打分 空${sBear}/多${sBull}（<3），无顺势信号，区间观望`;
   }else if(climax){
     tag = "禁追"; cls = "ban";
-    note = `${side}头三连趋势棒=高潮，追${side}盈亏比差；等两腿回调到 EMA 区再看 ${sigName}`;
+    const pcts = infos.slice(-3).map(x => Math.round(x.bodyPct * 100) + "%").join("/");
+    note = `${side}头三连趋势棒实体 ${pcts} = ${dir === 0 ? "卖出" : "买入"}高潮，追${side}盈亏比差；高潮后常反弹≥10根，等反转再看 ${sigName}`;
   }else if(attempts >= 2 && sigOk){
     const sb = bars[lastAttempt];
     const entry = dir === 0 ? sb[3] : sb[2];
@@ -842,7 +851,8 @@ function brooksRead(bars){
     const rev = dir === 0 ? infos[n - 1].bull : infos[n - 1].bear;
     note += rev ? " · 趋势线已破+反转棒，留意反转（不接逆势）" : " · 趋势线已破，逆势仍需反转确认";
   }
-  return {dir, score: {bear: sBear, bull: sBull}, ema, trendline, zone, legs: legs.slice(-2),
+  return {dir, score: {bear: sBear, bull: sBull}, ema, trendline, struct,
+    zone: zone ? Object.assign({name: zoneName}, zone) : null, legs: legs.slice(-2),
     attempts, climax, plan, tag, cls, note, side, sigName};
 }
 
@@ -898,7 +908,8 @@ function candleOption(bars, marker, opts = {}){
           + `</div>`;
       }
     },
-    grid: [grid("6%", "38%"), grid("49%", "12%"), grid("65%", "16%"), grid("84%", "11%")],
+    grid: opts.brooks ? [grid("6%", "44%"), grid("53%", "10%"), grid("66%", "14%"), grid("84%", "11%")]
+      : [grid("6%", "38%"), grid("49%", "12%"), grid("65%", "16%"), grid("84%", "11%")],
     xAxis: [axis(0), axis(1), axis(2), axis(3)],
     yAxis: [
       yaxis(0, Object.assign({axisLabel: {color: CHART.text, fontSize: 11, formatter: v => fmt(v, v > 1000 ? 0 : 2)}}, dailyAxis)),
@@ -926,16 +937,29 @@ function candleOption(bars, marker, opts = {}){
        markLine: (() => {
          const data = [];
          if(marker) data.push({yAxis: marker.close, lineStyle: {color: CROSS_MARK.line, width: 1.8, type: "solid", opacity: 1}, label: {show: false}});
-         const tl = opts.brooks && opts.brooks.trendline;
-         if(tl) data.push([
-           {coord: [tl.i1, tl.p1], lineStyle: {color: "#868e96", width: 1.6, type: "dashed"}, label: {show: false}},
-           {coord: [bars.length - 1, tl.vEnd], lineStyle: {color: "#868e96", width: 1.6, type: "dashed"},
-            label: {show: true, position: "end", formatter: "趋势线", color: "#778196", fontSize: 10}}]);
+         const bk0 = opts.brooks, tl = bk0 && bk0.trendline;
+         if(tl){
+           // 精版：结构链（降低高点/抬高低点，最多3点）虚线相连，末段延长到右缘
+           const chain = bk0.struct || [{i: tl.i1, p: tl.p1}, {i: tl.i2, p: tl.p2}];
+           const seg = {color: "#748ffc", width: 1.2, type: "dashed"};
+           for(let k = 1; k < chain.length; k++) data.push([
+             {coord: [chain[k - 1].i, chain[k - 1].p], lineStyle: seg, label: {show: false}},
+             {coord: [chain[k].i, chain[k].p], lineStyle: seg, label: {show: false}}]);
+           data.push([
+             {coord: [chain[chain.length - 1].i, chain[chain.length - 1].p], lineStyle: {color: "#868e96", width: 1.6, type: "dashed"}, label: {show: false}},
+             {coord: [bars.length - 1, tl.vEnd], lineStyle: {color: "#868e96", width: 1.6, type: "dashed"},
+              label: {show: true, position: "end", formatter: "趋势线", color: "#778196", fontSize: 10}}]);
+         }
+         if(bk0) bk0.legs.forEach(lg => data.push([
+           {coord: [lg.a.i, lg.a.p], symbol: "none", lineStyle: {color: "#e64980", width: 2, opacity: .7}, label: {show: false}},
+           {coord: [lg.b.i, lg.b.p], symbol: "arrow", symbolSize: 7, lineStyle: {color: "#e64980", width: 2, opacity: .7}, label: {show: false}}]));
          return data.length ? {silent: true, symbol: "none", data} : undefined;
        })(),
        markArea: opts.brooks && opts.brooks.zone ? {silent: true,
          itemStyle: {color: "rgba(255,193,7,.16)", borderColor: "rgba(230,162,60,.6)", borderWidth: 1, borderType: "dashed"},
-         data: [[{xAxis: opts.brooks.zone.from, yAxis: opts.brooks.zone.lo}, {xAxis: bars.length - 1, yAxis: opts.brooks.zone.hi}]]} : undefined,
+         data: [[{xAxis: opts.brooks.zone.from, yAxis: opts.brooks.zone.lo,
+           label: {show: true, position: "insideTop", formatter: opts.brooks.zone.name || "", color: "#c98a00", fontSize: 10, fontWeight: 600}},
+          {xAxis: bars.length - 1, yAxis: opts.brooks.zone.hi}]]} : undefined,
        markPoint: (() => {
          const pips = opts.daily ? completedTrendPips(bars, 3, gridTopPx) : [];
          const cross = marker ? [{coord: [marker.index, marker.high], symbolOffset: [0, -12], value: marker.close,
@@ -944,6 +968,10 @@ function candleOption(bars, marker, opts = {}){
              shadowBlur: 8, shadowColor: "rgba(22,104,220,.45)"}}] : [];
          const bk = opts.brooks, extra = [];
          if(bk){
+           (bk.struct || []).forEach(sp => extra.push({coord: [sp.i, sp.p], symbol: "circle", symbolSize: 2,
+             itemStyle: {color: "#748ffc"},
+             label: {show: true, position: "top", formatter: String(Math.round(sp.p)), color: "#5c7cfa", fontSize: 10, fontWeight: 600,
+               textBorderColor: "rgba(255,255,255,.9)", textBorderWidth: 3}}));
            bk.legs.forEach((lg, k) => {
              extra.push({coord: [Math.round((lg.a.i + lg.b.i) / 2), (lg.a.p + lg.b.p) / 2],
                symbol: "circle", symbolSize: 1, itemStyle: {color: "transparent"},
