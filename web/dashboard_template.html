@@ -65,6 +65,13 @@ body.locked{overflow:hidden}
 .kcard{border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:#fff;min-height:0;display:flex;flex-direction:column}
 .kcard--daily{grid-column:1 / -1}
 .kcard-head{display:flex;align-items:center;gap:12px;margin-bottom:6px}.kcard-title{font-weight:700}.kcard-meta{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
+.bk-tag{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
+.bk-tag.wait{color:#946200;background:#fff3bf;border-color:#ffe066}
+.bk-tag.go-short{color:#0b7261;background:#e6fcf5;border-color:#96f2d7}
+.bk-tag.go-long{color:#c0392b;background:#ffe3e3;border-color:#ffc9c9}
+.bk-tag.ban{color:#495057;background:#f1f3f5;border-color:#dee2e6}
+.bk-tag.flat{color:#778196;background:#f8f9fa;border-color:#e9ecef}
+.bk-note{font-size:12px;color:var(--muted);margin:0 0 6px;line-height:1.5}
 .kchart{width:100%;flex:1 1 auto;min-height:0;height:auto}.kchart svg{display:block;width:100%;height:100%}
 body.locked{overflow:hidden}
 .hero-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin:0 0 10px}
@@ -673,6 +680,172 @@ function atr6(bars){
   return atr > 0 && isFinite(atr) ? atr : null;
 }
 
+// ===== Brooks 价格行为判读（只做顺势，不给逆势单）=====
+// 口径移植自 ck-2027/claude-brooks-price-action-skills（Al Brooks《Reading Price Charts Bar by Bar》）：
+//   趋势 = 5 信号打分 ≥3（EMA斜率 / 收盘位置 / 20根同侧占比 / 趋势棒占比 / 高低点结构）
+//   入场 = 两腿回调后的第二次尝试（空头趋势找 L2，多头趋势找 H2），信号棒实体≥50%且收在方向侧
+//   禁追 = 最近 3 根全是同向趋势棒（实体≥60%）= 高潮，等回调
+//   逆势 = 必须先破关键趋势线；本页只提示"趋势线已破"，不给逆势入场单
+// 每次构建/每次前端补数都会随 bars 重算，小时线、日线刷新即更新。
+function emaSeries(vals, n = 20){
+  if(!vals || vals.length < n) return null;
+  const out = new Array(vals.length).fill(null);
+  let seed = 0; for(let i = 0; i < n; i++) seed += vals[i];
+  out[n - 1] = seed / n;
+  const k = 2 / (n + 1);
+  for(let i = n; i < vals.length; i++) out[i] = out[i - 1] + k * (vals[i] - out[i - 1]);
+  return out;
+}
+function barInfo(b){
+  const rng = b[2] - b[3], body = Math.abs(b[4] - b[1]);
+  const bodyPct = rng > 0 ? body / rng : 0;
+  const cp = rng > 0 ? (b[4] - b[3]) / rng : 0.5;
+  return {bodyPct, cp,
+    bull: b[4] >= b[1] && bodyPct >= 0.6 && cp >= 0.66,
+    bear: b[4] <= b[1] && bodyPct >= 0.6 && cp <= 0.34};
+}
+function swingPoints(bars, th){
+  // zigzag：反转幅度 ≥ th 才确认一个高低点；末尾未确认的极值作为"进行中"点补上。
+  // 两个坑：① 同一根K线的高低点不能互证（大阴棒自己的高点发生在低点之前，用它确认低点是假信号），
+  //    所以先判反转、后更新极值；② 同根双转折丢弃、同向相邻转折只留更极端的，避免假腿。
+  const pts = []; let dir = 0, ext = bars[0][4], extI = 0;
+  const push = (kind, i, p) => {
+    const last = pts[pts.length - 1];
+    if(last && last.i === i) return;
+    if(last && last.kind === kind){
+      if(kind === "H" ? p > last.p : p < last.p){ last.i = i; last.p = p; }
+      return;
+    }
+    pts.push({i, p, kind});
+  };
+  for(let i = 1; i < bars.length; i++){
+    const h = bars[i][2], l = bars[i][3];
+    if(dir >= 0){
+      if(ext - l >= th){ push("H", extI, ext); dir = -1; ext = l; extI = i; }
+      else if(h > ext){ ext = h; extI = i; }
+    }else{
+      if(h - ext >= th){ push("L", extI, ext); dir = 1; ext = h; extI = i; }
+      else if(l < ext){ ext = l; extI = i; }
+    }
+  }
+  if(!pts.length || extI > pts[pts.length - 1].i) pts.push({i: extI, p: ext, kind: dir >= 0 ? "H" : "L", provisional: true});
+  return pts;
+}
+function brooksRead(bars){
+  if(!bars || bars.length < 40) return null;
+  const n = bars.length;
+  const closes = bars.map(b => b[4]);
+  const ema = emaSeries(closes, 20);
+  const atr = atr6(bars);
+  if(!ema || !atr) return null;
+  const th = Math.max(1.2 * atr, closes[n - 1] * 0.003);
+  const pts = swingPoints(bars, th);
+  const infos = bars.map(barInfo);
+  const last = bars[n - 1], eLast = ema[n - 1];
+  const slope = eLast - ema[n - 4];
+  const win = bars.slice(-20), winInfo = infos.slice(-20), winEma = ema.slice(-20);
+  const sideScore = dir => {
+    const below = i => win[i][4] < winEma[i];
+    const sameSide = win.filter((b, i) => dir === 0 ? below(i) : !below(i)).length;
+    const trendBars = winInfo.filter(x => dir === 0 ? x.bear : x.bull).length;
+    const oppBars = winInfo.filter(x => dir === 0 ? x.bull : x.bear).length;
+    const hs = pts.filter(p => p.kind === "H"), ls = pts.filter(p => p.kind === "L");
+    let struct = false;
+    if(hs.length >= 2 && ls.length >= 2){
+      const h2 = hs.slice(-2), l2 = ls.slice(-2);
+      struct = dir === 0 ? (h2[1].p < h2[0].p && l2[1].p < l2[0].p) : (h2[1].p > h2[0].p && l2[1].p > l2[0].p);
+    }
+    let score = 0;
+    if(dir === 0 ? slope < 0 : slope > 0) score++;
+    if(dir === 0 ? last[4] < eLast : last[4] > eLast) score++;
+    if(sameSide >= 14) score++;
+    if(trendBars > oppBars) score++;
+    if(struct) score++;
+    return score;
+  };
+  const sBear = sideScore(0), sBull = sideScore(1);
+  const dir = Math.max(sBear, sBull) >= 3 && sBear !== sBull ? (sBear > sBull ? 0 : 1) : null;
+  const side = dir === 0 ? "空" : "多";
+  const sigName = dir === 0 ? "L2" : "H2";
+  // 关键趋势线：空头取最近两个摆动高点连线，多头取两点低点；延长到最后一根
+  const linePts = pts.filter(p => p.kind === (dir === 0 ? "H" : "L")).slice(-2);
+  let trendline = null;
+  if(dir !== null && linePts.length === 2 && linePts[1].i - linePts[0].i >= 3
+     && (dir === 0 ? linePts[1].p < linePts[0].p : linePts[1].p > linePts[0].p)){
+    const [a, b] = linePts;
+    const slopeL = (b.p - a.p) / (b.i - a.i);
+    const vEnd = b.p + slopeL * (n - 1 - b.i);
+    const broken = dir === 0 ? last[4] > vEnd : last[4] < vEnd;
+    trendline = {i1: a.i, p1: a.p, i2: b.i, p2: b.p, vEnd, broken};
+  }
+  // 回调尝试计数：从最近一个顺势极值（空头=最低点）之后数"反向突破前根极值"的次数
+  let attempts = 0, lastAttempt = null, start = n - 1;
+  if(dir !== null){
+    const anchorPts = pts.filter(p => p.kind === (dir === 0 ? "H" : "L"));
+    const anchorI = anchorPts.length ? anchorPts[anchorPts.length - 1].i : 0;
+    start = anchorI;
+    for(let i = anchorI; i < n; i++){
+      if(dir === 0 ? bars[i][3] < bars[start][3] : bars[i][2] > bars[start][2]) start = i;
+    }
+    let phase = "up";
+    for(let i = start + 1; i < n; i++){
+      const broke = dir === 0 ? bars[i][3] < bars[i - 1][3] : bars[i][2] > bars[i - 1][2];
+      const resumed = dir === 0 ? bars[i][2] > bars[i - 1][2] : bars[i][3] < bars[i - 1][3];
+      if(broke && phase === "up"){ attempts++; lastAttempt = i; phase = "down"; }
+      else if(resumed) phase = "up";
+    }
+  }
+  const sigBar = lastAttempt != null ? infos[lastAttempt] : null;
+  const sigOk = !!sigBar && sigBar.bodyPct >= 0.5 && (dir === 0 ? sigBar.cp <= 0.4 : sigBar.cp >= 0.6);
+  const climax = dir !== null && infos.slice(-3).every(x => dir === 0 ? x.bear : x.bull);
+  const zone = dir === null ? null : {
+    from: Math.max(0, n - 12),
+    lo: dir === 0 ? eLast - 0.3 * atr : eLast - 1.0 * atr,
+    hi: dir === 0 ? eLast + 1.0 * atr : eLast + 0.3 * atr
+  };
+  // 最近两条顺势腿（含进行中那条），供图上标"腿1/腿2"
+  const legs = [];
+  if(dir !== null){
+    for(let k = 1; k < pts.length; k++){
+      const a = pts[k - 1], b = pts[k];
+      const down = a.kind === "H" && b.kind === "L";
+      if((dir === 0 ? down : !down) && b.i - a.i >= 2) legs.push({a, b});
+    }
+  }
+  const r2 = v => Math.round(v * 100) / 100;
+  let tag, cls, note, plan = null;
+  if(dir === null){
+    tag = "震荡"; cls = "flat";
+    note = `趋势打分 空${sBear}/多${sBull}（<3），无顺势信号，区间观望`;
+  }else if(climax){
+    tag = "禁追"; cls = "ban";
+    note = `${side}头三连趋势棒=高潮，追${side}盈亏比差；等两腿回调到 EMA 区再看 ${sigName}`;
+  }else if(attempts >= 2 && sigOk){
+    const sb = bars[lastAttempt];
+    const entry = dir === 0 ? sb[3] : sb[2];
+    const stop = dir === 0 ? sb[2] : sb[3];
+    const risk = Math.abs(entry - stop);
+    const t1 = dir === 0 ? entry - risk : entry + risk;
+    plan = {entry: r2(entry), stop: r2(stop), risk: r2(risk), t1: r2(t1), i: lastAttempt};
+    tag = dir === 0 ? "L2 可空" : "H2 可多"; cls = dir === 0 ? "go-short" : "go-long";
+    note = `信号棒 ${String(sb[0]).slice(5, 16)} · 破 ${r2(entry)} 进 · 损 ${r2(stop)} · 风险 ${r2(risk)} 点 · 1R ${r2(t1)} 减半推保本`;
+  }else if(attempts >= 2){
+    tag = "等待"; cls = "wait";
+    note = `二次尝试已现但信号棒不合格（实体<50%或收盘居中），继续等合格${side}头信号棒`;
+  }else{
+    tag = "等待"; cls = "wait";
+    const att = attempts === 1 ? `${sigName.slice(0, 1)}1 已现，等 ${sigName}` : `${sigName.slice(0, 1)}1 未现`;
+    const zLo = Math.round(zone.lo), zHi = Math.round(zone.hi);
+    note = `回调仅 ${attempts} 次尝试（${att}）· 等两腿回调进 EMA 区 ${zLo}–${zHi}`;
+  }
+  if(trendline && trendline.broken){
+    const rev = dir === 0 ? infos[n - 1].bull : infos[n - 1].bear;
+    note += rev ? " · 趋势线已破+反转棒，留意反转（不接逆势）" : " · 趋势线已破，逆势仍需反转确认";
+  }
+  return {dir, score: {bear: sBear, bull: sBull}, ema, trendline, zone, legs: legs.slice(-2),
+    attempts, climax, plan, tag, cls, note, side, sigName};
+}
+
 function candleOption(bars, marker, opts = {}){
   // 主图网格 top:6%，按容器高度换算像素，供水印贴色块上沿
   const gridTopPx = opts.chartHeight ? opts.chartHeight * 0.06 : 0;
@@ -750,19 +923,50 @@ function candleOption(bars, marker, opts = {}){
        }},
       {name: "K线", type: "candlestick", xAxisIndex: 0, yAxisIndex: 0, data: ohlc,
        itemStyle: {color: CHART.up, color0: CHART.down, borderColor: CHART.up, borderColor0: CHART.down},
-       markLine: marker ? {silent: true, symbol: "none", label: {show: false},
-         lineStyle: {color: CROSS_MARK.line, width: 1.8, type: "solid", opacity: 1},
-         data: [{yAxis: marker.close}]} : undefined,
+       markLine: (() => {
+         const data = [];
+         if(marker) data.push({yAxis: marker.close, lineStyle: {color: CROSS_MARK.line, width: 1.8, type: "solid", opacity: 1}, label: {show: false}});
+         const tl = opts.brooks && opts.brooks.trendline;
+         if(tl) data.push([
+           {coord: [tl.i1, tl.p1], lineStyle: {color: "#868e96", width: 1.6, type: "dashed"}, label: {show: false}},
+           {coord: [bars.length - 1, tl.vEnd], lineStyle: {color: "#868e96", width: 1.6, type: "dashed"},
+            label: {show: true, position: "end", formatter: "趋势线", color: "#778196", fontSize: 10}}]);
+         return data.length ? {silent: true, symbol: "none", data} : undefined;
+       })(),
+       markArea: opts.brooks && opts.brooks.zone ? {silent: true,
+         itemStyle: {color: "rgba(255,193,7,.16)", borderColor: "rgba(230,162,60,.6)", borderWidth: 1, borderType: "dashed"},
+         data: [[{xAxis: opts.brooks.zone.from, yAxis: opts.brooks.zone.lo}, {xAxis: bars.length - 1, yAxis: opts.brooks.zone.hi}]]} : undefined,
        markPoint: (() => {
          const pips = opts.daily ? completedTrendPips(bars, 3, gridTopPx) : [];
          const cross = marker ? [{coord: [marker.index, marker.high], symbolOffset: [0, -12], value: marker.close,
            symbol: "circle", symbolSize: 11, label: {show: false},
            itemStyle: {color: CROSS_MARK.dot, borderColor: "#fff", borderWidth: 1.6,
              shadowBlur: 8, shadowColor: "rgba(22,104,220,.45)"}}] : [];
-         if(!pips.length && !cross.length) return undefined;
+         const bk = opts.brooks, extra = [];
+         if(bk){
+           bk.legs.forEach((lg, k) => {
+             extra.push({coord: [Math.round((lg.a.i + lg.b.i) / 2), (lg.a.p + lg.b.p) / 2],
+               symbol: "circle", symbolSize: 1, itemStyle: {color: "transparent"},
+               label: {show: true, formatter: `腿${k + 1}${bk.dir === 0 ? "↓" : "↑"}`, color: "#5f3dc4", fontSize: 10, fontWeight: 600,
+                 textBorderColor: "rgba(255,255,255,.9)", textBorderWidth: 3}});
+           });
+           if(bk.plan){
+             const sb = bars[bk.plan.i];
+             extra.push({coord: [bk.plan.i, bk.dir === 0 ? sb[3] : sb[2]], symbol: "circle", symbolSize: 9,
+               symbolOffset: [0, bk.dir === 0 ? 10 : -10],
+               itemStyle: {color: bk.dir === 0 ? CHART.down : CHART.up, borderColor: "#fff", borderWidth: 1.5},
+               label: {show: true, formatter: bk.sigName, position: bk.dir === 0 ? "bottom" : "top",
+                 color: bk.dir === 0 ? CHART.down : CHART.up, fontSize: 11, fontWeight: 700}});
+           }
+         }
+         const all = pips.concat(cross, extra);
+         if(!all.length) return undefined;
          // 每个水印自带涨跌配色 label；交叉蓝点 label 关闭，故顶层不再设统一 label
-         return {silent: true, z: 5, data: pips.concat(cross)};
+         return {silent: true, z: 5, data: all};
        })()},
+      ...(opts.brooks && opts.brooks.ema ? [{name: "EMA20", type: "line", xAxisIndex: 0, yAxisIndex: 0,
+        data: opts.brooks.ema, showSymbol: false, connectNulls: false, silent: true, z: 2,
+        lineStyle: {width: 1.2, color: "#1c7ed6", opacity: 0.85}}] : []),
       {name: "成交量", type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: vols, barMaxWidth: 11},
       {name: "K", type: "line", xAxisIndex: 2, yAxisIndex: 2, data: line(6), showSymbol: false, lineStyle: {width: 1.4, color: CHART.K}},
       {name: "D", type: "line", xAxisIndex: 2, yAxisIndex: 2, data: line(7), showSymbol: false, lineStyle: {width: 1.4, color: CHART.D}},
@@ -808,8 +1012,14 @@ function renderDrawer(){
     btn.classList.toggle("active", btn.dataset.drawerContract === state.drawerContract);
   });
   const cards = [["30分钟", s.chart_min30, s.dots_min30, null, false], ["1小时", s.chart_hourly, s.dots_hourly, crossMarker(s.chart_hourly, s.cross_bars_hourly), false], ["日线", s.chart_daily, s.dots_daily, crossMarker(s.chart_daily, s.cross_days), true]];
-  $("drawerBody").innerHTML = cards.map((c, i) => `<section class="kcard${c[4] ? " kcard--daily" : ""}"><div class="kcard-head"><span class="kcard-title">${c[0]}</span>${dots(c[2])}<span class="kcard-meta" id="kmeta${i}">—</span></div><div class="kchart" id="kchart${i}"></div></section>`).join("");
-  cards.forEach((c, i) => { drawCandles($("kchart" + i), c[1], c[3], {daily: c[4]}); $("kmeta" + i).textContent = chartMeta(c[1]); });
+  const brooks = cards.map((c, i) => i === 0 ? null : brooksRead(c[1]));
+  $("drawerBody").innerHTML = cards.map((c, i) => {
+    const bk = brooks[i];
+    const chip = bk ? `<span class="bk-tag ${bk.cls}">Brooks · ${bk.tag}</span>` : "";
+    const note = bk ? `<div class="bk-note">${esc(bk.note)}</div>` : "";
+    return `<section class="kcard${c[4] ? " kcard--daily" : ""}"><div class="kcard-head"><span class="kcard-title">${c[0]}</span>${dots(c[2])}${chip}<span class="kcard-meta" id="kmeta${i}">—</span></div>${note}<div class="kchart" id="kchart${i}"></div></section>`;
+  }).join("");
+  cards.forEach((c, i) => { drawCandles($("kchart" + i), c[1], c[3], {daily: c[4], brooks: brooks[i]}); $("kmeta" + i).textContent = chartMeta(c[1]); });
 }
 
 function openDrawer(code){
