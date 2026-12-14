@@ -61,10 +61,12 @@ body.locked{overflow:hidden}
 .drawer-tab:hover{border-color:#c9d7f7;color:var(--blue)}
 .drawer-tab.active{background:#eef3ff;border-color:#9bb7fa;color:#23408f}
 .drawer-tab[hidden]{display:none}
-.drawer-body{flex:1 1 auto;min-height:0;overflow:hidden;padding:16px 18px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:14px}
+.drawer-body{flex:1 1 auto;min-height:0;overflow:auto;padding:16px 18px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);grid-template-rows:minmax(0,.62fr) minmax(0,1fr);grid-template-areas:"m30 daily" "hourly daily";gap:14px}
 .kcard{border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:#fff;min-height:0;display:flex;flex-direction:column}
-.kcard--daily{grid-column:1 / -1}
-.kcard-head{display:flex;align-items:center;gap:12px;margin-bottom:6px}.kcard-title{font-weight:700}.kcard-meta{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
+.kcard--m30{grid-area:m30}
+.kcard--hourly{grid-area:hourly}
+.kcard--daily{grid-area:daily}
+.kcard-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}.kcard-title{font-weight:700;white-space:nowrap}.kcard-meta{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto;white-space:nowrap}
 .bk-tag{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
 .bk-tag.wait{color:#946200;background:#fff3bf;border-color:#ffe066}
 .bk-tag.go-short{color:#0b7261;background:#e6fcf5;border-color:#96f2d7}
@@ -72,7 +74,10 @@ body.locked{overflow:hidden}
 .bk-tag.ban{color:#495057;background:#f1f3f5;border-color:#dee2e6}
 .bk-tag.flat{color:#778196;background:#f8f9fa;border-color:#e9ecef}
 .bk-note{font-size:12px;color:var(--muted);margin:0 0 6px;line-height:1.5}
-.kchart{width:100%;flex:1 1 auto;min-height:0;height:auto}.kchart svg{display:block;width:100%;height:100%}
+.kchart{width:100%;flex:1 1 auto;min-height:220px;height:auto}.kchart svg{display:block;width:100%;height:100%}
+.pt{display:inline-flex;gap:4px;margin-left:2px}
+.pt-btn{font-size:10px;padding:2px 7px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--muted);line-height:1.5;white-space:nowrap}
+.pt-btn.on{background:#eef3ff;border-color:#9bb7fa;color:#23408f;font-weight:600}
 body.locked{overflow:hidden}
 .hero-actions{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin:0 0 10px}
 .upd-btn{border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.12);color:#fff;border-radius:8px;padding:6px 13px;font-size:12px;font-weight:650;line-height:1.2}
@@ -81,7 +86,7 @@ body.locked{overflow:hidden}
 .upd-hint{font-size:11px;color:#b6c2d6}
 .upd-hint a{color:#8fb5ff;text-decoration:none}
 @media(max-width:1100px){.stats{grid-template-columns:repeat(3,1fr)}.layout,.energy-layout,.detail-layout{grid-template-columns:1fr}.chart-panel,.detail-main{border-right:0;border-bottom:1px solid var(--line)}}
-@media(max-width:700px){.hero{padding:22px 18px}.hero-inner{display:block}.hero-meta{text-align:left;margin-top:18px}.main{padding:16px 12px 30px}.nav-inner{padding:0 16px}.stats{grid-template-columns:repeat(2,1fr)}.stat{min-height:100px}.panel-head{padding:14px}.energy-strip{grid-template-columns:repeat(2,1fr);padding:12px 12px 0}.chart{height:250px}.matrix-panel{overflow:auto}}.chip-row{display:inline}
+@media(max-width:700px){.hero{padding:22px 18px}.hero-inner{display:block}.hero-meta{text-align:left;margin-top:18px}.main{padding:16px 12px 30px}.nav-inner{padding:0 16px}.stats{grid-template-columns:repeat(2,1fr)}.stat{min-height:100px}.panel-head{padding:14px}.energy-strip{grid-template-columns:repeat(2,1fr);padding:12px 12px 0}.chart{height:250px}.matrix-panel{overflow:auto}.drawer-body{grid-template-columns:1fr;grid-template-rows:auto;grid-template-areas:"m30" "hourly" "daily"}}.chip-row{display:inline}
 .fail-chip{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid #efd8a4;border-radius:999px;padding:2px 4px 2px 10px;margin:2px 6px 2px 0;color:#7d5a10;font-variant-numeric:tabular-nums;white-space:nowrap}
 .fail-chip.done{background:#eefaf3;border-color:#bfe6d2;color:#12775a;padding-right:10px}
 .fail-chip.busy{background:#fffdf6;border-color:#f0dcae;color:#8a6a2a;padding-right:10px}
@@ -863,10 +868,10 @@ function candleOption(bars, marker, opts = {}){
   const ohlc = bars.map(b => [b[1], b[4], b[3], b[2]]);
   const vols = bars.map(b => ({value: b[5], itemStyle: {color: b[4] >= b[1] ? CHART.up : CHART.down, opacity: 0.55}}));
   const line = idx => bars.map(b => b[idx]);
-  const axis = index => ({type: "category", gridIndex: index, data: times, boundaryGap: true,
+  const axis = (index, showLabel) => ({type: "category", gridIndex: index, data: times, boundaryGap: true,
     axisLine: {lineStyle: {color: "#dfe4ec"}}, axisTick: {show: false}, splitLine: {show: false},
-    axisLabel: {show: index === 3, color: CHART.text, fontSize: 11, formatter: v => v.slice(5)},
-    axisPointer: {label: {show: index === 3, formatter: p => String(p.value).slice(5)}}});
+    axisLabel: {show: showLabel, color: CHART.text, fontSize: 11, formatter: v => v.slice(5)},
+    axisPointer: {label: {show: showLabel, formatter: p => String(p.value).slice(5)}}});
   const yaxis = (index, opts = {}) => Object.assign({type: "value", gridIndex: index, scale: true,
     axisLine: {show: false}, axisTick: {show: false},
     splitLine: {lineStyle: {color: CHART.grid}}, axisLabel: {color: CHART.text, fontSize: 11}}, opts);
@@ -889,6 +894,23 @@ function candleOption(bars, marker, opts = {}){
   // 参考线只画虚线，不带刻度数字
   const ref = values => ({silent: true, symbol: "none", lineStyle: {type: "dashed", color: "#d7dce5"},
     label: {show: false}, data: values.map(y => ({yAxis: y}))});
+  // 副图开关：成交量/KDJ/RSI 默认隐藏，主图吃掉全部剩余高度；开启时按固定高度往下叠
+  const panels = Object.assign({vol: false, kdj: false, rsi: false}, opts.panels);
+  const pH = {vol: 13, kdj: 15, rsi: 11}, pgap = 3;
+  const on = ["vol", "kdj", "rsi"].filter(k => panels[k]);
+  const mainH = 88 - on.reduce((s, k) => s + pH[k] + pgap, 0);
+  const grids = [grid("6%", mainH + "%")];
+  const xIdx = {vol: -1, kdj: -1, rsi: -1};
+  let ptop = 6 + mainH + pgap;
+  on.forEach(k => { xIdx[k] = grids.length; grids.push(grid(ptop + "%", pH[k] + "%")); ptop += pH[k] + pgap; });
+  const lastG = grids.length - 1;
+  const yAxes = [yaxis(0, Object.assign({axisLabel: {color: CHART.text, fontSize: 11, formatter: v => fmt(v, v > 1000 ? 0 : 2)}}, dailyAxis))];
+  on.forEach(k => {
+    const gi = xIdx[k];
+    yAxes.push(k === "vol"
+      ? yaxis(gi, {splitNumber: 2, axisLabel: {color: CHART.text, fontSize: 10, formatter: v => v >= 1e4 ? (v / 1e4).toFixed(1) + "万" : v}})
+      : yaxis(gi, {min: 0, max: 100, splitNumber: 2}));
+  });
   return {
     animation: false,
     axisPointer: {link: [{xAxisIndex: "all"}], lineStyle: {color: "#9aa3b2"}},
@@ -908,16 +930,10 @@ function candleOption(bars, marker, opts = {}){
           + `</div>`;
       }
     },
-    grid: opts.brooks ? [grid("6%", "44%"), grid("53%", "10%"), grid("66%", "14%"), grid("84%", "11%")]
-      : [grid("6%", "38%"), grid("49%", "12%"), grid("65%", "16%"), grid("84%", "11%")],
-    xAxis: [axis(0), axis(1), axis(2), axis(3)],
-    yAxis: [
-      yaxis(0, Object.assign({axisLabel: {color: CHART.text, fontSize: 11, formatter: v => fmt(v, v > 1000 ? 0 : 2)}}, dailyAxis)),
-      yaxis(1, {splitNumber: 2, axisLabel: {color: CHART.text, fontSize: 10, formatter: v => v >= 1e4 ? (v / 1e4).toFixed(1) + "万" : v}}),
-      yaxis(2, {min: 0, max: 100, splitNumber: 2}),
-      yaxis(3, {min: 0, max: 100, splitNumber: 2})
-    ],
-    dataZoom: [{type: "inside", xAxisIndex: [0, 1, 2, 3], start: 0, end: 100, zoomOnMouseWheel: true, moveOnMouseMove: false}],
+    grid: grids,
+    xAxis: grids.map((g, i) => axis(i, i === lastG)),
+    yAxis: yAxes,
+    dataZoom: [{type: "inside", xAxisIndex: grids.map((g, i) => i), start: 0, end: 100, zoomOnMouseWheel: true, moveOnMouseMove: true, moveOnMouseWheel: false}],
     series: [
       {name: "KDJ底色", type: "custom", xAxisIndex: 0, yAxisIndex: 0, z: 1, silent: true,
        data: bars.map((b, i) => [i]),
@@ -958,7 +974,7 @@ function candleOption(bars, marker, opts = {}){
        markArea: opts.brooks && opts.brooks.zone ? {silent: true,
          itemStyle: {color: "rgba(255,193,7,.16)", borderColor: "rgba(230,162,60,.6)", borderWidth: 1, borderType: "dashed"},
          data: [[{xAxis: opts.brooks.zone.from, yAxis: opts.brooks.zone.lo,
-           label: {show: true, position: "insideTop", formatter: opts.brooks.zone.name || "", color: "#c98a00", fontSize: 10, fontWeight: 600}},
+           label: {show: !opts.narrow, position: "insideTop", formatter: opts.brooks.zone.name || "", color: "#c98a00", fontSize: 10, fontWeight: 600}},
           {xAxis: bars.length - 1, yAxis: opts.brooks.zone.hi}]]} : undefined,
        markPoint: (() => {
          const pips = opts.daily ? completedTrendPips(bars, 3, gridTopPx) : [];
@@ -995,23 +1011,26 @@ function candleOption(bars, marker, opts = {}){
       ...(opts.brooks && opts.brooks.ema ? [{name: "EMA20", type: "line", xAxisIndex: 0, yAxisIndex: 0,
         data: opts.brooks.ema, showSymbol: false, connectNulls: false, silent: true, z: 2,
         lineStyle: {width: 1.2, color: "#1c7ed6", opacity: 0.85}}] : []),
-      {name: "成交量", type: "bar", xAxisIndex: 1, yAxisIndex: 1, data: vols, barMaxWidth: 11},
-      {name: "K", type: "line", xAxisIndex: 2, yAxisIndex: 2, data: line(6), showSymbol: false, lineStyle: {width: 1.4, color: CHART.K}},
-      {name: "D", type: "line", xAxisIndex: 2, yAxisIndex: 2, data: line(7), showSymbol: false, lineStyle: {width: 1.4, color: CHART.D}},
-      {name: "kdjref", type: "line", xAxisIndex: 2, yAxisIndex: 2, data: [], markLine: ref([20, 50, 80])},
-      {name: "rsi", type: "line", xAxisIndex: 3, yAxisIndex: 3, data: line(9), showSymbol: false, lineStyle: {width: 1.6, color: CHART.RSI},
-       markArea: {silent: true, itemStyle: {color: "rgba(61,111,232,.05)"}, data: [[{yAxis: 20}, {yAxis: 80}]]},
-       markLine: ref([20, 50, 80])}
+      ...(panels.vol ? [{name: "成交量", type: "bar", xAxisIndex: xIdx.vol, yAxisIndex: xIdx.vol, data: vols, barMaxWidth: 11}] : []),
+      ...(panels.kdj ? [
+        {name: "K", type: "line", xAxisIndex: xIdx.kdj, yAxisIndex: xIdx.kdj, data: line(6), showSymbol: false, lineStyle: {width: 1.4, color: CHART.K}},
+        {name: "D", type: "line", xAxisIndex: xIdx.kdj, yAxisIndex: xIdx.kdj, data: line(7), showSymbol: false, lineStyle: {width: 1.4, color: CHART.D}},
+        {name: "kdjref", type: "line", xAxisIndex: xIdx.kdj, yAxisIndex: xIdx.kdj, data: [], markLine: ref([20, 50, 80])}] : []),
+      ...(panels.rsi ? [{name: "rsi", type: "line", xAxisIndex: xIdx.rsi, yAxisIndex: xIdx.rsi, data: line(9), showSymbol: false, lineStyle: {width: 1.6, color: CHART.RSI},
+        markArea: {silent: true, itemStyle: {color: "rgba(61,111,232,.05)"}, data: [[{yAxis: 20}, {yAxis: 80}]]},
+        markLine: ref([20, 50, 80])}] : [])
     ]
   };
 }
 
 function drawCandles(el, bars, marker, opts){
+  const old = window.echarts && window.echarts.getInstanceByDom(el);
+  if(old){ old.dispose(); const ix = drawerCharts.indexOf(old); if(ix >= 0) drawerCharts.splice(ix, 1); }
   el.innerHTML = "";
   if(!window.echarts){ el.innerHTML = '<div class="empty">图表库 vendor/echarts.min.js 未加载</div>'; return; }
   if(!bars || bars.length < 2){ el.innerHTML = '<div class="empty">数据不足：该周期成熟 bar 少于 2 根</div>'; return; }
   const chart = window.echarts.init(el, null, {renderer: "canvas"});
-  chart.setOption(candleOption(bars, marker, Object.assign({chartHeight: el.clientHeight}, opts)));
+  chart.setOption(candleOption(bars, marker, Object.assign({chartHeight: el.clientHeight, narrow: el.clientWidth < 560}, opts)));
   drawerCharts.push(chart);
 }
 
@@ -1041,14 +1060,30 @@ function renderDrawer(){
   });
   const cards = [["30分钟", s.chart_min30, s.dots_min30, null, false], ["1小时", s.chart_hourly, s.dots_hourly, crossMarker(s.chart_hourly, s.cross_bars_hourly), false], ["日线", s.chart_daily, s.dots_daily, crossMarker(s.chart_daily, s.cross_days), true]];
   const brooks = cards.map((c, i) => i === 0 ? null : brooksRead(c[1]));
+  state.drawerCards = cards; state.drawerBrooks = brooks;
+  state.panels = state.panels || cards.map(() => ({vol: false, kdj: false, rsi: false}));
+  const areaCls = ["kcard--m30", "kcard--hourly", "kcard--daily"];
+  const ptNames = {vol: "成交量", kdj: "KDJ", rsi: "RSI"};
   $("drawerBody").innerHTML = cards.map((c, i) => {
     const bk = brooks[i];
     const chip = bk ? `<span class="bk-tag ${bk.cls}">Brooks · ${bk.tag}</span>` : "";
     const note = bk ? `<div class="bk-note">${esc(bk.note)}</div>` : "";
-    return `<section class="kcard${c[4] ? " kcard--daily" : ""}"><div class="kcard-head"><span class="kcard-title">${c[0]}</span>${dots(c[2])}${chip}<span class="kcard-meta" id="kmeta${i}">—</span></div>${note}<div class="kchart" id="kchart${i}"></div></section>`;
+    const pt = `<span class="pt">${["vol", "kdj", "rsi"].map(k => `<button class="pt-btn${state.panels[i][k] ? " on" : ""}" data-panel="${k}" data-card="${i}">${ptNames[k]}</button>`).join("")}</span>`;
+    return `<section class="kcard ${areaCls[i]}"><div class="kcard-head"><span class="kcard-title">${c[0]}</span>${dots(c[2])}${chip}${pt}<span class="kcard-meta" id="kmeta${i}">—</span></div>${note}<div class="kchart" id="kchart${i}"></div></section>`;
   }).join("");
-  cards.forEach((c, i) => { drawCandles($("kchart" + i), c[1], c[3], {daily: c[4], brooks: brooks[i]}); $("kmeta" + i).textContent = chartMeta(c[1]); });
+  cards.forEach((c, i) => { drawCandles($("kchart" + i), c[1], c[3], {daily: c[4], brooks: brooks[i], panels: state.panels[i]}); $("kmeta" + i).textContent = chartMeta(c[1]); });
 }
+
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-panel]");
+  if(!b || !state.drawerCards) return;
+  const i = +b.dataset.card, k = b.dataset.panel;
+  state.panels[i][k] = !state.panels[i][k];
+  b.classList.toggle("on", state.panels[i][k]);
+  const c = state.drawerCards[i];
+  drawCandles($("kchart" + i), c[1], c[3], {daily: c[4], brooks: state.drawerBrooks[i], panels: state.panels[i]});
+  $("kmeta" + i).textContent = chartMeta(c[1]);
+});
 
 function openDrawer(code){
   state.drawer = code;
