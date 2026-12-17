@@ -73,6 +73,11 @@ body.locked{overflow:hidden}
 .bk-tag.go-long{color:#c0392b;background:#ffe3e3;border-color:#ffc9c9}
 .bk-tag.ban{color:#495057;background:#f1f3f5;border-color:#dee2e6}
 .bk-tag.flat{color:#778196;background:#f8f9fa;border-color:#e9ecef}
+.period-cell{display:inline-flex;flex-direction:column;align-items:center;gap:4px}
+.leg-tag{font-size:10px;line-height:1;padding:2px 5px;border-radius:999px;font-weight:700;white-space:nowrap;border:1px solid transparent}
+.leg-tag.up{color:#c0392b;background:#fff0ef;border-color:#ffd6d0}
+.leg-tag.down{color:#0b7261;background:#e6fcf5;border-color:#96f2d7}
+.leg-tag.pull{color:#946200;background:#fff3bf;border-color:#ffe066}
 .bk-note{font-size:12px;color:var(--muted);margin:0 0 6px;line-height:1.5}
 .kchart{width:100%;flex:1 1 auto;min-height:220px;height:auto}.kchart svg{display:block;width:100%;height:100%}
 .pt{display:inline-flex;gap:4px;margin-left:2px}
@@ -180,7 +185,7 @@ tbody tr.has-signal.selected td{background:#eef3ff}
     <div class="panel">
       <div class="panel-head"><div><div class="panel-title">品种热度</div><div class="panel-sub" id="signalSummary">正在统计今日信号</div></div><div class="controls"><button id="onlySignal" class="control" type="button">只看有信号</button><button id="clearFamilyTop" class="control" type="button">全部品种</button></div></div>
       <div id="familyChips" class="family-chips"></div>
-      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>距今</th><th class="sig-head">30分钟</th><th class="sig-head">1小时</th><th class="sig-head">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="日线 RSI(10)：数值大于 80 标红（超买）、小于 20 标蓝（超卖）。只做强度参考，不参与信号判定">日RSI</th><th>信号收盘价</th><th>最新</th><th class="sig-head" title="止损＝信号日收盘 ∓2.5×ATR(6)，与信号K反向极值取更远者；定下即冻结，不随行情移动">止损</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>距今</th><th class="sig-head">30分钟</th><th class="sig-head" title="1小时 Brooks 腿结构：L1/L2 为已确认推动腿，黄色为腿后回调/反弹；无有效结构不显示">1小时</th><th class="sig-head" title="日线 Brooks 腿结构：L1/L2 为已确认推动腿，黄色为腿后回调/反弹；无有效结构不显示">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="日线 RSI(10)：数值大于 80 标红（超买）、小于 20 标蓝（超卖）。只做强度参考，不参与信号判定">日RSI</th><th>信号收盘价</th><th>最新</th><th class="sig-head" title="止损＝信号日收盘 ∓2.5×ATR(6)，与信号K反向极值取更远者；定下即冻结，不随行情移动">止损</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
     </div>
   </section>
 
@@ -254,6 +259,7 @@ const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">
 const num = v => v==null||!isFinite(v)?"—":String(Number(v.toFixed(2)));
 const dots = a => {const v=a||[];return `<span class="sig">${[0,1,2,3,4].map(i=>i<v.length?`<i class="${v[i]?"on":"off"}"></i>`:'<i class="na"></i>').join("")}</span>`;};
 const cells = (d,v) => {const flags=d||[],vols=v||[],max=Math.max(1,...vols);return `<span class="sig">${[0,1,2,3,4].map(i=>{const has=i<flags.length,state=has?(flags[i]?"on":"off"):"na",h=has&&vols[i]?Math.max(3,Math.round(vols[i]/max*15)):2;return `<span class="cell ${state}"><i></i><b style="height:${h}px"></b></span>`;}).join("")}</span>`;};
+const periodCell = (d,v,leg) => `<span class="period-cell">${cells(d,v)}${leg?`<span class="leg-tag ${leg.cls}" title="${esc(leg.tip)}">${esc(leg.text)}</span>`:""}</span>`;
 
 /* ─────────── 多周期链条：等级列与顶部信号清单 ─────────── */
 const LVL_CLASS = {T2:"t2",T1:"t1",T0:"t0"};
@@ -538,11 +544,13 @@ function renderTable(){
   let rows=D.products.filter(x=>state.family==="全部"||x.family===state.family).sort(byCross);
   if(state.onlySignal) rows=rows.filter(x=>ALERT_BY_CODE[x.code]);
   $("heatBody").innerHTML=rows.map(x=>{const s=sig(x),mf=x.multiframe,al=ALERT_BY_CODE[x.code];
+    const h1Leg=legSummary(s.chart_hourly,brooksRead(s.chart_hourly),"1H");
+    const dayLeg=legSummary(s.chart_daily,brooksRead(s.chart_daily),"日线");
     const rowCls=(state.selected===x.code?"selected ":"")+(al?"has-signal":"");
     const extra=al&&al.kind!==(mf&&mf.level)?`<span class="sig-flag">${esc(al.kind)}</span>`:"";
     const dayDir=((mf&&mf.states&&mf.states.day)||{}).dir;
     const spCls=(s.spread==null||!s.spread||dayDir==null)?"":(((s.spread>0)===(dayDir===1))?"sp-win":"sp-lose");
-    return `<tr data-code="${esc(x.code)}" class="${rowCls}"${al?` data-theme="${esc(al.theme)}" title="${esc(al.desc||"")}"`:""}><td><span class="name-cell">${esc(x.name)}</span>${extra}</td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${cells(s.dots_hourly,s.vol_hourly)}</td><td class="sig-cell">${cells(s.dots_daily,s.vol_daily)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td class="sig-cell">${rsiCell(s)}</td><td>${num(s.signal_close)}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td>${stopCell(mf)}</td><td class="${cls(s.spread)} ${spCls}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="15" class="empty">没有匹配的品种</td></tr>`;
+    return `<tr data-code="${esc(x.code)}" class="${rowCls}"${al?` data-theme="${esc(al.theme)}" title="${esc(al.desc||"")}"`:""}><td><span class="name-cell">${esc(x.name)}</span>${extra}</td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${periodCell(s.dots_hourly,s.vol_hourly,h1Leg)}</td><td class="sig-cell">${periodCell(s.dots_daily,s.vol_daily,dayLeg)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td class="sig-cell">${rsiCell(s)}</td><td>${num(s.signal_close)}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td>${stopCell(mf)}</td><td class="${cls(s.spread)} ${spCls}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="15" class="empty">没有匹配的品种</td></tr>`;
   document.querySelectorAll("[data-vp]").forEach(b=>b.onclick=e=>{e.stopPropagation();openVp(b.dataset.vp);});
   document.querySelectorAll("#heatBody tr[data-code]").forEach(tr=>tr.onclick=()=>{state.selected=tr.dataset.code;renderTable();renderDetail();openDrawer(tr.dataset.code);});
 }
@@ -856,9 +864,27 @@ function brooksRead(bars){
     const rev = dir === 0 ? infos[n - 1].bull : infos[n - 1].bear;
     note += rev ? " · 趋势线已破+反转棒，留意反转（不接逆势）" : " · 趋势线已破，逆势仍需反转确认";
   }
-  return {dir, score: {bear: sBear, bull: sBull}, ema, trendline, struct,
+  return {dir, score: {bear: sBear, bull: sBull}, ema, trendline, struct, swings: pts,
     zone: zone ? Object.assign({name: zoneName}, zone) : null, legs: legs.slice(-2),
     attempts, climax, plan, tag, cls, note, side, sigName};
+}
+function legSummary(bars, bk, period){
+  if(!bars || !bk || !bk.dir || !Array.isArray(bk.legs) || !bk.legs.length) return null;
+  const r2 = v => Math.round(v * 100) / 100;
+  const dateAt = i => String(bars[i]?.[0] ?? "").slice(5, 16);
+  const n = bk.legs.length;
+  const lastLeg = bk.legs[n - 1];
+  const lastSwing = (bk.swings || [])[(bk.swings || []).length - 1];
+  const correcting = !!lastSwing && lastSwing.i > lastLeg.b.i;
+  const arrow = bk.dir === 1 ? "↑" : "↓";
+  const pullWord = bk.dir === 1 ? "回调" : "反弹";
+  const text = correcting ? `L${n}${pullWord}` : `L${n}${arrow}`;
+  const cls = correcting ? "pull" : (bk.dir === 1 ? "up" : "down");
+  const legLines = bk.legs.map((lg, k) =>
+    `腿${k + 1}：${dateAt(lg.a.i)} ${r2(lg.a.p)} → ${dateAt(lg.b.i)} ${r2(lg.b.p)}`);
+  const zoneLine = bk.zone ? `${bk.zone.name}：${r2(bk.zone.lo)}–${r2(bk.zone.hi)}` : "";
+  const tip = [`${period} ${text}`, ...legLines, zoneLine, bk.note].filter(Boolean).join("\n");
+  return {text, cls, tip};
 }
 
 function candleOption(bars, marker, opts = {}){
