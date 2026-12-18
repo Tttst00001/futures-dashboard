@@ -838,6 +838,13 @@ function candleOption(bars, marker, opts = {}){
          const data = [];
          if(marker) data.push({yAxis: marker.close, lineStyle: {color: CROSS_MARK.line, width: 1.8, type: "solid", opacity: 1}, label: {show: false}});
           const bk0 = opts.brooks, tl = panels.channel && bk0?.trendline;
+          const stop = bk0?.plan?.stop;
+          if(opts.showStop && Number.isFinite(stop)){
+            data.push({name:"Brooks 止损", yAxis:stop,
+              lineStyle:{color:"#b43323",width:1.6,type:"dashed"},
+              label:{show:true,position:"insideStartBottom",formatter:"止损 "+stop,
+                color:"#fff",backgroundColor:"#a33221",padding:[3,5],borderRadius:3,fontSize:11}});
+          }
           if(panels.levels && bk0) for(const g of bk0.levels){
             const color = g.label.endsWith("撑") ? "#187565" : "#ba6340";
             data.push({yAxis:g.p,lineStyle:{color,width:1,type:"dotted"},
@@ -937,7 +944,8 @@ function drawCandles(el, bars, marker, opts){
   if(!window.echarts){ el.innerHTML = '<div class="empty">图表库 vendor/echarts.min.js 未加载</div>'; return; }
   if(!bars || bars.length < 2){ el.innerHTML = '<div class="empty">数据不足：该周期成熟 bar 少于 2 根</div>'; return; }
   const chart = window.echarts.init(el, null, {renderer: "canvas"});
-  chart.setOption(candleOption(bars, marker, Object.assign({chartHeight: el.clientHeight, narrow: el.clientWidth < 560}, opts)));
+  const showStop = !!el.closest(".kcard--hourly, .kcard--daily");
+  chart.setOption(candleOption(bars, marker, Object.assign({showStop, chartHeight: el.clientHeight, narrow: el.clientWidth < 560}, opts)));
   drawerCharts.push(chart);
   const cardIndex=Number(el.id.slice(6));
   if($("drawerBody").querySelector('[data-event="'+cardIndex+'"]')?.value) focusSignal(cardIndex);
