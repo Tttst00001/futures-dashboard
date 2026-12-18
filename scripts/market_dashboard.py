@@ -11,6 +11,9 @@ from pathlib import Path
 # 访问口令：与前端 AUTH_TOKEN 一致，cookie 中 auth=该值才展示看板数据
 AUTH_TOKEN = "20260626"
 
+from market_brooks import snapshot as brooks_snapshot
+from market_multiframe import trim_incomplete
+from market_indicators import CHART_BARS
 from market_config import MARKET_DATA_DIR, PRODUCTS, ENERGY_CODES, WEB_DIR
 from market_data import build_raw_snapshot, update_market
 from market_indicators import MIN_WEEKS, chart_bars, cross_bar, directions, kdj, last_cross, rsi, weekly_rows
@@ -380,8 +383,15 @@ def signal_metrics(item):
     volume_oi_ratio = None
     if last_daily and last_daily["volume"] and last_daily.get("hold"):
         volume_oi_ratio = last_daily["volume"] / last_daily["hold"]
+    frames = [item["main_min30"], hourly, daily]
+    closed = [trim_incomplete(rows, period) for rows, period in zip(frames, ("30", "60", "daily"))]
+    votes = [directions(kdj(rows))[-1] if rows else None for rows in closed]
+    vp = vp_analysis(closed[-1])
+    tick = STOP_TICK.get(item["code"], 1)
     return {
         "contract": item["main_contract"],
+        "brooks": [brooks_snapshot(rows, tick, CHART_BARS, votes, vp) if len(rows) == len(frame) else None
+                   for frame, rows in zip(frames, closed)],
         "bars_daily": len(daily),
         "bars_weekly": len(weekly),
         "weekly_kdj_bars": len(kdj_weekly),
