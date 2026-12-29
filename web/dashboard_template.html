@@ -872,12 +872,21 @@ function candleOption(bars, marker, opts = {}){
          const data = [];
          if(marker) data.push({yAxis: marker.close, lineStyle: {color: CROSS_MARK.line, width: 1.8, type: "solid", opacity: 1}, label: refOnly ? {show: true, position: "insideEndTop", formatter: "信号收盘价 " + marker.close, color: CROSS_MARK.line, fontSize: 11, fontWeight: 600, textBorderColor: "rgba(255,255,255,.9)", textBorderWidth: 3} : {show: false}});
           const bk0 = refOnly ? null : opts.brooks, tl = panels.channel && bk0?.trendline;
-          const stop = bk0?.plan?.stop;
-          if(opts.showStop && Number.isFinite(stop)){
-            data.push({name:"Brooks 止损", yAxis:stop,
-              lineStyle:{color:"#b43323",width:1.6,type:"dashed"},
-              label:{show:true,position:"insideStartBottom",formatter:"止损 "+stop,
-                color:"#fff",backgroundColor:"#a33221",padding:[3,5],borderRadius:3,fontSize:11}});
+          // Brooks 入场三线只画日线图（showStop 仅日线卡为真）：触发橙、止损红、目标紫，
+          // 避开涨红/跌绿的方向色；等待突破虚线、已触发实线
+          const plan = opts.showStop ? bk0?.plan : null;
+          if(plan){
+            const lt = plan.status === "已触发" ? "solid" : "dashed";
+            const planLine = (name, y, color, pos) => {
+              if(!Number.isFinite(y)) return;
+              data.push({name, yAxis: y,
+                lineStyle: {color, width: 1.6, type: lt},
+                label: {show: true, position: pos, formatter: name + " " + y,
+                  color: "#fff", backgroundColor: color, padding: [3, 5], borderRadius: 3, fontSize: 11}});
+            };
+            planLine("触发", plan.entry, "#e8590c", "insideEndTop");
+            planLine("止损", plan.stop, "#b43323", "insideStartBottom");
+            planLine("目标", plan.target, "#7048e8", "insideStartTop");
           }
           if(panels.levels && bk0) for(const g of bk0.levels){
             const color = g.label.endsWith("撑") ? "#187565" : "#ba6340";
@@ -921,6 +930,18 @@ function candleOption(bars, marker, opts = {}){
            itemStyle: {color: CROSS_MARK.dot, borderColor: "#fff", borderWidth: 1.6,
              shadowBlur: 8, shadowColor: "rgba(22,104,220,.45)"}}] : [];
          const bk = refOnly ? null : opts.brooks, extra = [];
+         // 信号棒标记只在日线图（showStop）：箭头在棒的反向外侧，做多在低点下方指上、做空在高点上方指下
+         const plan = opts.showStop ? bk?.plan : null;
+         if(plan && Number.isInteger(plan.i) && bars[plan.i]){
+           const long = plan.side > 0;
+           extra.push({coord: [plan.i, bars[plan.i][long ? 3 : 2]],
+             symbol: "arrow", symbolSize: 13, symbolRotate: long ? 0 : 180,
+             symbolOffset: [0, long ? 16 : -16],
+             itemStyle: {color: "#e8590c", borderColor: "#fff", borderWidth: 1},
+             label: {show: true, position: long ? "bottom" : "top", formatter: "信号棒",
+               color: "#e8590c", fontSize: 10, fontWeight: 700,
+               textBorderColor: "rgba(255,255,255,.9)", textBorderWidth: 3}});
+         }
          if(bk){
            (panels.shape && bk.shape ? bk.shape.points : []).forEach(sp => extra.push({coord: [sp.i, sp.p], symbol: "circle", symbolSize: 2,
              itemStyle: {color: "#748ffc"},
