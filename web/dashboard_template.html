@@ -207,10 +207,10 @@ tbody tr.has-signal.selected td{background:#eef3ff}
         <select id="paPeriod" aria-label="分析周期"><option value="0">30 分钟</option><option value="1">1 小时</option><option value="2" selected>日线</option></select>
         <select id="paGrade" aria-label="机会等级"><option value="">全部等级</option><option value="AB">A 与 B</option><option>A</option><option>B</option><option>观察</option><option>禁追</option></select>
         <select id="paType" aria-label="形态"><option value="">全部形态</option><option>震荡</option><option>通道</option><option>强趋势</option><option>三推</option><option>双顶</option><option>双底</option><option>突破</option><option>假突破</option><option>回踩</option><option>反转</option><option>H2</option><option>L2</option><option>已触发</option><option>等待突破</option></select>
-        <select id="paOrder" aria-label="排序"><option value="">默认排序</option><option value="grade">机会优先</option></select>
+        <select id="paOrder" aria-label="排序"><option value="">默认排序</option><option value="grade">机会优先</option><option value="rsi-desc">RSI 高→低</option><option value="rsi-asc">RSI 低→高</option></select>
         <span id="paStats"></span>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>市场结构</th><th>形态与评级</th><th class="sig-head" title="细微结构筛查：等高双顶/等低双底，两顶（底）价差≤max(1跳,0.05%)、中间回调≥0.8%、收盘站上顶+1跳（跌破底-1跳）失效；随所选分析周期变化（30分钟用1小时口径）。偏空绿、偏多红，悬停看颈线/状态/失效位/量度目标">结构</th><th>距今</th><th class="sig-head">30分钟</th><th class="sig-head" title="1小时 Brooks 腿结构：腿1/腿2 为最近的推动段，黄色为腿后回调/反弹；无有效结构不显示">1小时</th><th class="sig-head" title="日线 Brooks 腿结构：腿1/腿2 为最近的推动段，黄色为腿后回调/反弹；无有效结构不显示">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="日线 RSI(10)：数值大于 80 标红（超买）、小于 20 标蓝（超卖）。只做强度参考，不参与信号判定">日RSI</th><th>信号收盘价</th><th>最新</th><th class="sig-head" title="Brooks 计划止损：信号棒反向极值外一跳，随所选分析周期变化；无计划时显示等信号棒，不给假止损">止损</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>市场结构</th><th>形态与评级</th><th class="sig-head" title="细微结构筛查：等高双顶/等低双底，两顶（底）价差≤max(1跳,0.05%)、中间回调≥0.8%、收盘站上顶+1跳（跌破底-1跳）失效；随所选分析周期变化（30分钟用1小时口径）。偏空绿、偏多红，悬停看颈线/状态/失效位/量度目标">结构</th><th>距今</th><th class="sig-head" title="30分钟仅作参考，只看方向点，不画腿结构徽标">30分钟</th><th class="sig-head" title="1小时 Brooks 腿结构：腿1/腿2 为最近的推动段，黄色为腿后回调/反弹；无有效结构不显示">1小时</th><th class="sig-head" title="日线 Brooks 腿结构：腿1/腿2 为最近的推动段，黄色为腿后回调/反弹；无有效结构不显示">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="日线 RSI(10)：数值大于 80 标红（超买）、小于 20 标蓝（超卖）。只做强度参考，不参与信号判定">日RSI</th><th>信号收盘价</th><th>最新</th><th class="sig-head" title="日线 Brooks 计划止损：信号棒反向极值外一跳，只认日线级别，不随分析周期切换；无日线计划时显示等信号棒，不给假止损">止损</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
     </div>
   </section>
 
@@ -302,9 +302,10 @@ const rsiCell = s => {
   const tip = `日线 RSI(10) ${v.toFixed(2)}${s.rsi_daily_prev!=null?`，前值 ${s.rsi_daily_prev.toFixed(2)}`:""}｜80 以上超买（红），20 以下超卖（蓝）`;
   return `<span class="rsi-cell ${zone}" title="${esc(tip)}">${v.toFixed(1)}</span>`;
 };
-const stopCell = bk => {
-  const plan = bk && bk.plan;
-  if(!plan) return '<span class="lvl lvl--none" title="当前周期无 Brooks 计划，没有结构止损">等信号棒</span>';
+/* 止损只认日线级别 Brooks 计划（brooks[2]），不随分析周期切换 */
+const stopCell = s => {
+  const plan = s.brooks?.[2]?.plan;
+  if(!plan) return '<span class="lvl lvl--none" title="日线无 Brooks 计划，没有结构止损">等信号棒</span>';
   const digits = plan.stop >= 1000 ? 0 : (plan.stop >= 100 ? 1 : 2);
   const riskPct = Math.abs(plan.entry - plan.stop) / plan.entry * 100;
   const tip = `${plan.name} ${plan.status}｜触发 ${plan.entry} / 止损 ${plan.stop} / 目标 ${plan.target} / ${plan.rr}R`;
@@ -588,7 +589,18 @@ function renderTable(){
   const rank = x => ({A:0,B:1,"观察":2,"禁追":3}[pa(x)?.grade] ?? 4);
   if(grade) rows=rows.filter(x=>pa(x) && grade.includes(pa(x).grade));
   if(type) rows=rows.filter(x=>[pa(x)?.market,pa(x)?.tag,pa(x)?.shape?.name].some(v=>v?.includes(type)));
-  if($("paOrder").value) rows.sort((a,b)=>rank(a)-rank(b)||byCross(a,b));
+  const order = $("paOrder").value;
+  if(order === "grade") rows.sort((a,b)=>rank(a)-rank(b)||byCross(a,b));
+  else if(order === "rsi-desc" || order === "rsi-asc"){
+    const dir = order === "rsi-desc" ? -1 : 1;
+    rows.sort((a,b)=>{
+      const va = sig(a).rsi_daily, vb = sig(b).rsi_daily;
+      if(va == null && vb == null) return byCross(a,b);
+      if(va == null) return 1;
+      if(vb == null) return -1;
+      return dir*(va-vb) || byCross(a,b);
+    });
+  }
   $("paStats").textContent=rows.length+" 个品种 · "+rows.filter(x=>rank(x)<2).length+" 个 A/B";
   $("heatBody").innerHTML=rows.map(x=>{const s=sig(x),mf=x.multiframe,al=ALERT_BY_CODE[x.code];
     const bk=pa(x);
@@ -598,7 +610,7 @@ function renderTable(){
     const extra=al&&al.kind!==(mf&&mf.level)?`<span class="sig-flag">${esc(al.kind)}</span>`:"";
     const dayDir=((mf&&mf.states&&mf.states.day)||{}).dir;
     const spCls=(s.spread==null||!s.spread||dayDir==null)?"":(((s.spread>0)===(dayDir===1))?"sp-win":"sp-lose");
-    return `<tr data-code="${esc(x.code)}" class="${rowCls}"${al?` data-theme="${esc(al.theme)}" title="${esc(al.desc||"")}"`:""}><td><span class="name-cell">${esc(x.name)}</span>${extra}</td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${esc(bk?.market||"—")}</td><td class="pa-grade" data-grade="${bk?.grade||''}" title="${esc(bk?bk.asof+" · "+bk.note:"")}">${bk?esc(bk.grade+" · "+bk.tag):(s.local_retry?"待重新构建":"样本不足")}</td><td class="sig-cell">${structCell(s,period)}</td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${periodCell(s.dots_hourly,s.vol_hourly,h1Leg)}</td><td class="sig-cell">${periodCell(s.dots_daily,s.vol_daily,dayLeg)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td class="sig-cell">${rsiCell(s)}</td><td>${num(s.signal_close)}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td>${stopCell(bk)}</td><td class="${cls(s.spread)} ${spCls}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="18" class="empty">没有匹配的品种</td></tr>`;
+    return `<tr data-code="${esc(x.code)}" class="${rowCls}"${al?` data-theme="${esc(al.theme)}" title="${esc(al.desc||"")}"`:""}><td><span class="name-cell">${esc(x.name)}</span>${extra}</td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${esc(bk?.market||"—")}</td><td class="pa-grade" data-grade="${bk?.grade||''}" title="${esc(bk?bk.asof+" · "+bk.note:"")}">${bk?esc(bk.grade+" · "+bk.tag):(s.local_retry?"待重新构建":"样本不足")}</td><td class="sig-cell">${structCell(s,period)}</td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${periodCell(s.dots_hourly,s.vol_hourly,h1Leg)}</td><td class="sig-cell">${periodCell(s.dots_daily,s.vol_daily,dayLeg)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td class="sig-cell">${rsiCell(s)}</td><td>${num(s.signal_close)}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td>${stopCell(s)}</td><td class="${cls(s.spread)} ${spCls}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="18" class="empty">没有匹配的品种</td></tr>`;
   document.querySelectorAll("[data-vp]").forEach(b=>b.onclick=e=>{e.stopPropagation();openVp(b.dataset.vp);});
   document.querySelectorAll("#heatBody tr[data-code]").forEach(tr=>tr.onclick=()=>{state.selected=tr.dataset.code;renderTable();renderDetail();openDrawer(tr.dataset.code);});
 }
@@ -795,7 +807,10 @@ function candleOption(bars, marker, opts = {}){
   const ref = values => ({silent: true, symbol: "none", lineStyle: {type: "dashed", color: "#d7dce5"},
     label: {show: false}, data: values.map(y => ({yAxis: y}))});
   // 副图开关：成交量/KDJ/RSI 默认隐藏，主图吃掉全部剩余高度；开启时按固定高度往下叠
-  const panels = Object.assign({vol: false, kdj: false, rsi: false}, opts.panels);
+  // 30分钟只是参考：不画任何辅助线/标记，只留K线与成交量
+  const refOnly = !!opts.referenceOnly;
+  const panels = refOnly ? {vol: !!(opts.panels && opts.panels.vol), kdj: false, rsi: false}
+    : Object.assign({vol: false, kdj: false, rsi: false}, opts.panels);
   const pH = {vol: 13, kdj: 15, rsi: 11}, pgap = 3;
   const on = ["vol", "kdj", "rsi"].filter(k => panels[k]);
   const mainH = 88 - on.reduce((s, k) => s + pH[k] + pgap, 0);
@@ -835,7 +850,7 @@ function candleOption(bars, marker, opts = {}){
     yAxis: yAxes,
     dataZoom: [{type: "inside", xAxisIndex: grids.map((g, i) => i), start: 0, end: 100, zoomOnMouseWheel: true, moveOnMouseMove: true, moveOnMouseWheel: false}],
     series: [
-      {name: "KDJ底色", type: "custom", xAxisIndex: 0, yAxisIndex: 0, z: 1, silent: true,
+      ...(refOnly ? [] : [{name: "KDJ底色", type: "custom", xAxisIndex: 0, yAxisIndex: 0, z: 1, silent: true,
        data: bars.map((b, i) => [i]),
        renderItem(params, api){
          const box = params.coordSys;
@@ -847,13 +862,13 @@ function candleOption(bars, marker, opts = {}){
          return {type: "rect",
            shape: {x: center - step / 2, y: box.y, width: step + 0.5, height: box.height},
            style: {fill: b[6] > b[7] ? KDJ_BAND.up : KDJ_BAND.down}};
-       }},
+       }}]),
       {name: "K线", type: "candlestick", xAxisIndex: 0, yAxisIndex: 0, data: ohlc,
        itemStyle: {color: CHART.up, color0: CHART.down, borderColor: CHART.up, borderColor0: CHART.down},
        markLine: (() => {
          const data = [];
          if(marker) data.push({yAxis: marker.close, lineStyle: {color: CROSS_MARK.line, width: 1.8, type: "solid", opacity: 1}, label: {show: false}});
-          const bk0 = opts.brooks, tl = panels.channel && bk0?.trendline;
+          const bk0 = refOnly ? null : opts.brooks, tl = panels.channel && bk0?.trendline;
           const stop = bk0?.plan?.stop;
           if(opts.showStop && Number.isFinite(stop)){
             data.push({name:"Brooks 止损", yAxis:stop,
@@ -891,7 +906,7 @@ function candleOption(bars, marker, opts = {}){
            {coord: [lg.b.i, lg.b.p], symbol: "arrow", symbolSize: 7, lineStyle: {color: "#e64980", width: 2, opacity: .7}, label: {show: false}}]));
          return data.length ? {silent: true, symbol: "none", data} : undefined;
        })(),
-       markArea: panels.zone && opts.brooks && opts.brooks.zone ? {silent: true,
+       markArea: !refOnly && panels.zone && opts.brooks && opts.brooks.zone ? {silent: true,
          itemStyle: {color: "rgba(255,193,7,.16)", borderColor: "rgba(230,162,60,.6)", borderWidth: 1, borderType: "dashed"},
          data: [[{xAxis: opts.brooks.zone.from, yAxis: opts.brooks.zone.lo,
            label: {show: !opts.narrow, position: "insideTop", formatter: opts.brooks.zone.name || "", color: "#c98a00", fontSize: 10, fontWeight: 600}},
@@ -902,7 +917,7 @@ function candleOption(bars, marker, opts = {}){
            symbol: "circle", symbolSize: 11, label: {show: false},
            itemStyle: {color: CROSS_MARK.dot, borderColor: "#fff", borderWidth: 1.6,
              shadowBlur: 8, shadowColor: "rgba(22,104,220,.45)"}}] : [];
-         const bk = opts.brooks, extra = [];
+         const bk = refOnly ? null : opts.brooks, extra = [];
          if(bk){
            (panels.shape && bk.shape ? bk.shape.points : []).forEach(sp => extra.push({coord: [sp.i, sp.p], symbol: "circle", symbolSize: 2,
              itemStyle: {color: "#748ffc"},
@@ -938,7 +953,7 @@ function candleOption(bars, marker, opts = {}){
          // 每个水印自带涨跌配色 label；交叉蓝点 label 关闭，故顶层不再设统一 label
          return {silent: true, z: 5, data: all};
        })()},
-      ...(panels.ema && opts.brooks && opts.brooks.ema ? [{name: "EMA20", type: "line", xAxisIndex: 0, yAxisIndex: 0,
+      ...(!refOnly && panels.ema && opts.brooks && opts.brooks.ema ? [{name: "EMA20", type: "line", xAxisIndex: 0, yAxisIndex: 0,
         data: opts.brooks.ema, showSymbol: false, connectNulls: false, silent: true, z: 2,
         lineStyle: {width: 1.2, color: "#1c7ed6", opacity: 0.85}}] : []),
       ...(panels.vol ? [{name: "成交量", type: "bar", xAxisIndex: xIdx.vol, yAxisIndex: xIdx.vol, data: vols, barMaxWidth: 11}] : []),
@@ -960,8 +975,10 @@ function drawCandles(el, bars, marker, opts){
   if(!window.echarts){ el.innerHTML = '<div class="empty">图表库 vendor/echarts.min.js 未加载</div>'; return; }
   if(!bars || bars.length < 2){ el.innerHTML = '<div class="empty">数据不足：该周期成熟 bar 少于 2 根</div>'; return; }
   const chart = window.echarts.init(el, null, {renderer: "canvas"});
-  const showStop = !!el.closest(".kcard--hourly, .kcard--daily");
-  chart.setOption(candleOption(bars, marker, Object.assign({showStop, chartHeight: el.clientHeight, narrow: el.clientWidth < 560}, opts)));
+  // 止损只显示日线级别：只有日线图画止损线；30分钟图纯参考不画辅助线
+  const showStop = !!el.closest(".kcard--daily");
+  const referenceOnly = !!el.closest(".kcard--m30");
+  chart.setOption(candleOption(bars, marker, Object.assign({showStop, referenceOnly, chartHeight: el.clientHeight, narrow: el.clientWidth < 560}, opts)));
   drawerCharts.push(chart);
   const cardIndex=Number(el.id.slice(6));
   if($("drawerBody").querySelector('[data-event="'+cardIndex+'"]')?.value) focusSignal(cardIndex);
@@ -999,16 +1016,17 @@ function renderDrawer(){
   const ptNames = {vol: "成交量", kdj: "KDJ", rsi: "RSI"};
   $("drawerBody").innerHTML = cards.map((c, i) => {
     const bk = brooks[i];
-    const chip = bk ? `<span class="pa-grade" data-grade="${bk.grade}">${esc(bk.grade+" · "+bk.market+" · "+bk.tag)}</span>` : "";
+    const chip = i && bk ? `<span class="pa-grade" data-grade="${bk.grade}">${esc(bk.grade+" · "+bk.market+" · "+bk.tag)}</span>` : "";
     const layers = {hl:"H/L",legs:"腿",channel:"通道",levels:"支撑压力",zone:"区域",shape:"顶底",moves:"事件",ema:"EMA"};
     const history = bk ? bk.events.slice().reverse().map(e =>
       `<option value="${e.i}">${esc(c[1][e.i][0]+" "+e.name)}</option>`).join("") : "";
-    const note = bk ? `<div class="bk-note">${esc(bk.asof.slice(0,16)+" · "+bk.note)}</div>
+    const note = i === 0 ? `<div class="bk-note">30分钟仅作参考，不画辅助线</div>`
+      : bk ? `<div class="bk-note">${esc(bk.asof.slice(0,16)+" · "+bk.note)}</div>
       <div class="pa-tools">
       ${Object.entries(layers).map(([key,label])=>`<label><input type="checkbox" data-layer="${key}" data-card="${i}" ${state.panels[i][key]?"checked":""}>${label}</label>`).join("")}
       <select data-event="${i}" aria-label="${c[0]}历史信号"><option value="">全部 K 线 · ${bk.events.length} 事件</option>${history}</select>
       </div>` : `<div class="bk-note">${s.local_retry?"补抓后 Brooks 分析待重新构建":"已收盘样本不足"}</div>`;
-    const pt = `<span class="pt">${["vol", "kdj", "rsi"].map(k => `<button class="pt-btn${state.panels[i][k] ? " on" : ""}" data-panel="${k}" data-card="${i}">${ptNames[k]}</button>`).join("")}</span>`;
+    const pt = `<span class="pt">${(i === 0 ? ["vol"] : ["vol", "kdj", "rsi"]).map(k => `<button class="pt-btn${state.panels[i][k] ? " on" : ""}" data-panel="${k}" data-card="${i}">${ptNames[k]}</button>`).join("")}</span>`;
     return `<section class="kcard ${areaCls[i]}"><div class="kcard-head"><span class="kcard-title">${c[0]}</span>${dots(c[2])}${chip}${pt}<span class="kcard-meta" id="kmeta${i}">—</span></div>${note}<div class="kchart" id="kchart${i}"></div></section>`;
   }).join("");
   cards.forEach((c, i) => { drawCandles($("kchart" + i), c[1], c[3], {daily: c[4], brooks: brooks[i], panels: state.panels[i]}); $("kmeta" + i).textContent = chartMeta(c[1]); });
