@@ -140,6 +140,9 @@ tbody tr.has-signal.selected td{background:#eef3ff}
 .stop-cell{display:inline-flex;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums;font-weight:700;color:#2b3240}
 .stop-cell i{font-style:normal;font-size:10px;font-weight:600;color:#8b95a6}
 .stop-cell.is-live{color:#b24a22}
+.struct-tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:5px;border:1px solid;white-space:nowrap;font-variant-numeric:tabular-nums}
+.struct-tag.short{color:#0b7261;background:#e6fcf5;border-color:#96f2d7}
+.struct-tag.long{color:#c0392b;background:#ffe3e3;border-color:#ffc9c9}
 .lvl-arrow{font-size:10px;line-height:1}
 .pa-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;color:var(--muted);margin-bottom:6px}
 #paBar{padding:8px 16px;border-top:1px solid var(--line);margin:0}
@@ -207,7 +210,7 @@ tbody tr.has-signal.selected td{background:#eef3ff}
         <select id="paOrder" aria-label="排序"><option value="">默认排序</option><option value="grade">机会优先</option></select>
         <span id="paStats"></span>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>市场结构</th><th>形态与评级</th><th>距今</th><th class="sig-head">30分钟</th><th class="sig-head" title="1小时 Brooks 腿结构：腿1/腿2 为最近的推动段，黄色为腿后回调/反弹；无有效结构不显示">1小时</th><th class="sig-head" title="日线 Brooks 腿结构：腿1/腿2 为最近的推动段，黄色为腿后回调/反弹；无有效结构不显示">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="日线 RSI(10)：数值大于 80 标红（超买）、小于 20 标蓝（超卖）。只做强度参考，不参与信号判定">日RSI</th><th>信号收盘价</th><th>最新</th><th class="sig-head" title="Brooks 计划止损：信号棒反向极值外一跳，随所选分析周期变化；无计划时显示等信号棒，不给假止损">止损</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>市场结构</th><th>形态与评级</th><th class="sig-head" title="细微结构筛查：等高双顶/等低双底，两顶（底）价差≤max(1跳,0.05%)、中间回调≥0.8%、收盘站上顶+1跳（跌破底-1跳）失效；随所选分析周期变化（30分钟用1小时口径）。偏空绿、偏多红，悬停看颈线/状态/失效位/量度目标">结构</th><th>距今</th><th class="sig-head">30分钟</th><th class="sig-head" title="1小时 Brooks 腿结构：腿1/腿2 为最近的推动段，黄色为腿后回调/反弹；无有效结构不显示">1小时</th><th class="sig-head" title="日线 Brooks 腿结构：腿1/腿2 为最近的推动段，黄色为腿后回调/反弹；无有效结构不显示">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="日线 RSI(10)：数值大于 80 标红（超买）、小于 20 标蓝（超卖）。只做强度参考，不参与信号判定">日RSI</th><th>信号收盘价</th><th>最新</th><th class="sig-head" title="Brooks 计划止损：信号棒反向极值外一跳，随所选分析周期变化；无计划时显示等信号棒，不给假止损">止损</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
     </div>
   </section>
 
@@ -306,6 +309,17 @@ const stopCell = bk => {
   const riskPct = Math.abs(plan.entry - plan.stop) / plan.entry * 100;
   const tip = `${plan.name} ${plan.status}｜触发 ${plan.entry} / 止损 ${plan.stop} / 目标 ${plan.target} / ${plan.rr}R`;
   return `<span class="stop-cell${plan.status==="已触发"?" is-live":""}" title="${esc(tip)}">${fmt(plan.stop,digits)}<i>${riskPct.toFixed(1)}%</i></span>`;
+};
+/* 细微结构（等高双顶/等低双底）：30分钟与1小时同用小时线口径，日线用日线口径 */
+const STRUCT_STATUS = {forming:"形成中",broken:"已破颈线",retest:"回测颈线",target_reached:"已达量度目标"};
+const structCell = (s, period) => {
+  const st = s.structure && s.structure[period === 2 ? "daily" : "hourly"];
+  if(!st) return '<span class="lvl lvl--none">—</span>';
+  const name = st.type === "double_top" ? "双顶" : "双底";
+  const digits = st.level >= 1000 ? 0 : (st.level >= 100 ? 1 : 2);
+  const status = STRUCT_STATUS[st.status] || st.status;
+  const tip = `${name} ${st.direction}｜${st.first_date} 与 ${st.second_date} ${fmt(st.level,digits)}｜颈线 ${fmt(st.neckline,digits)}｜状态 ${status}${st.target_reached && st.status!=="target_reached" ? "（量度目标已到）" : ""}｜失效 ${fmt(st.invalidation,digits)}｜量度目标 ${fmt(st.target,digits)}`;
+  return `<span class="struct-tag ${st.direction==="偏空" ? "short" : "long"}" title="${esc(tip)}">${name} ${fmt(st.level,digits)} · ${status}</span>`;
 };
 /* 今日信号：只在表格行上标出来，汇总放表头，不再另起一块重复同一批信息 */
 function signalKinds(){
@@ -584,7 +598,7 @@ function renderTable(){
     const extra=al&&al.kind!==(mf&&mf.level)?`<span class="sig-flag">${esc(al.kind)}</span>`:"";
     const dayDir=((mf&&mf.states&&mf.states.day)||{}).dir;
     const spCls=(s.spread==null||!s.spread||dayDir==null)?"":(((s.spread>0)===(dayDir===1))?"sp-win":"sp-lose");
-    return `<tr data-code="${esc(x.code)}" class="${rowCls}"${al?` data-theme="${esc(al.theme)}" title="${esc(al.desc||"")}"`:""}><td><span class="name-cell">${esc(x.name)}</span>${extra}</td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${esc(bk?.market||"—")}</td><td class="pa-grade" data-grade="${bk?.grade||''}" title="${esc(bk?bk.asof+" · "+bk.note:"")}">${bk?esc(bk.grade+" · "+bk.tag):(s.local_retry?"待重新构建":"样本不足")}</td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${periodCell(s.dots_hourly,s.vol_hourly,h1Leg)}</td><td class="sig-cell">${periodCell(s.dots_daily,s.vol_daily,dayLeg)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td class="sig-cell">${rsiCell(s)}</td><td>${num(s.signal_close)}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td>${stopCell(bk)}</td><td class="${cls(s.spread)} ${spCls}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="17" class="empty">没有匹配的品种</td></tr>`;
+    return `<tr data-code="${esc(x.code)}" class="${rowCls}"${al?` data-theme="${esc(al.theme)}" title="${esc(al.desc||"")}"`:""}><td><span class="name-cell">${esc(x.name)}</span>${extra}</td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${esc(bk?.market||"—")}</td><td class="pa-grade" data-grade="${bk?.grade||''}" title="${esc(bk?bk.asof+" · "+bk.note:"")}">${bk?esc(bk.grade+" · "+bk.tag):(s.local_retry?"待重新构建":"样本不足")}</td><td class="sig-cell">${structCell(s,period)}</td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${periodCell(s.dots_hourly,s.vol_hourly,h1Leg)}</td><td class="sig-cell">${periodCell(s.dots_daily,s.vol_daily,dayLeg)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td class="sig-cell">${rsiCell(s)}</td><td>${num(s.signal_close)}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td>${stopCell(bk)}</td><td class="${cls(s.spread)} ${spCls}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="18" class="empty">没有匹配的品种</td></tr>`;
   document.querySelectorAll("[data-vp]").forEach(b=>b.onclick=e=>{e.stopPropagation();openVp(b.dataset.vp);});
   document.querySelectorAll("#heatBody tr[data-code]").forEach(tr=>tr.onclick=()=>{state.selected=tr.dataset.code;renderTable();renderDetail();openDrawer(tr.dataset.code);});
 }
