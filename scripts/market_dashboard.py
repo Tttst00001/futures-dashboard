@@ -12,6 +12,7 @@ from pathlib import Path
 AUTH_TOKEN = "20260626"
 
 from market_brooks import snapshot as brooks_snapshot
+from market_structure import detect_structure
 from market_multiframe import trim_incomplete
 from market_indicators import CHART_BARS
 from market_config import MARKET_DATA_DIR, PRODUCTS, ENERGY_CODES, WEB_DIR
@@ -392,6 +393,11 @@ def signal_metrics(item):
         "contract": item["main_contract"],
         "brooks": [brooks_snapshot(rows, tick, CHART_BARS, votes, vp) if len(rows) == len(frame) else None
                    for frame, rows in zip(frames, closed)],
+        # 细微结构筛查（等高双顶/等低双底）：与 Brooks 同用 trim 后的已收盘帧
+        "structure": {
+            "hourly": detect_structure(closed[1], tick, min_gap=5, max_gap=80, max_age=120),
+            "daily": detect_structure(closed[2], tick, min_gap=3, max_gap=40, max_age=60),
+        },
         "bars_daily": len(daily),
         "bars_weekly": len(weekly),
         "weekly_kdj_bars": len(kdj_weekly),
