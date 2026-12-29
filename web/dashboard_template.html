@@ -139,6 +139,7 @@ tbody tr.has-signal.selected td{background:#eef3ff}
 .rsi-cell.cold{color:#3d6fe8}
 .stop-cell{display:inline-flex;align-items:baseline;gap:4px;font-variant-numeric:tabular-nums;font-weight:700;color:#2b3240}
 .stop-cell i{font-style:normal;font-size:10px;font-weight:600;color:#8b95a6}
+.stop-cell.is-live{color:#b24a22}
 .lvl-arrow{font-size:10px;line-height:1}
 .pa-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px;color:var(--muted);margin-bottom:6px}
 #paBar{padding:8px 16px;border-top:1px solid var(--line);margin:0}
@@ -206,7 +207,7 @@ tbody tr.has-signal.selected td{background:#eef3ff}
         <select id="paOrder" aria-label="排序"><option value="">默认排序</option><option value="grade">机会优先</option></select>
         <span id="paStats"></span>
       </div>
-      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>市场结构</th><th>形态与评级</th><th>距今</th><th class="sig-head">30分钟</th><th class="sig-head" title="1小时 Brooks 腿结构：腿1/腿2 为最近的推动段，黄色为腿后回调/反弹；无有效结构不显示">1小时</th><th class="sig-head" title="日线 Brooks 腿结构：腿1/腿2 为最近的推动段，黄色为腿后回调/反弹；无有效结构不显示">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="日线 RSI(10)：数值大于 80 标红（超买）、小于 20 标蓝（超卖）。只做强度参考，不参与信号判定">日RSI</th><th>信号收盘价</th><th>最新</th><th class="sig-head" title="止损＝信号日收盘 ∓2.5×ATR(6)，与信号K反向极值取更远者；定下即冻结，不随行情移动">止损</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>品种</th><th>代码</th><th>市场结构</th><th>形态与评级</th><th>距今</th><th class="sig-head">30分钟</th><th class="sig-head" title="1小时 Brooks 腿结构：腿1/腿2 为最近的推动段，黄色为腿后回调/反弹；无有效结构不显示">1小时</th><th class="sig-head" title="日线 Brooks 腿结构：腿1/腿2 为最近的推动段，黄色为腿后回调/反弹；无有效结构不显示">日</th><th class="sig-head" title="周线由该主力合约全量日线合成，最后一根为本周未完成周">周</th><th class="sig-head" title="日线 RSI(10)：数值大于 80 标红（超买）、小于 20 标蓝（超卖）。只做强度参考，不参与信号判定">日RSI</th><th>信号收盘价</th><th>最新</th><th class="sig-head" title="Brooks 计划止损：信号棒反向极值外一跳，随所选分析周期变化；无计划时显示等信号棒，不给假止损">止损</th><th>价差</th><th>均量</th><th>量仓比</th><th>分析</th></tr></thead><tbody id="heatBody"></tbody></table></div>
     </div>
   </section>
 
@@ -298,12 +299,13 @@ const rsiCell = s => {
   const tip = `日线 RSI(10) ${v.toFixed(2)}${s.rsi_daily_prev!=null?`，前值 ${s.rsi_daily_prev.toFixed(2)}`:""}｜80 以上超买（红），20 以下超卖（蓝）`;
   return `<span class="rsi-cell ${zone}" title="${esc(tip)}">${v.toFixed(1)}</span>`;
 };
-const stopCell = m => {
-  const st = m && m.stop;
-  if(!st) return '<span class="lvl lvl--none">—</span>';
-  const digits = st.price >= 1000 ? 0 : (st.price >= 100 ? 1 : 2);
-  const tip = `信号日 ${st.date} 收盘 ${st.close}，ATR(6) ${st.atr}，${st.mult}×ATR${st.per_hand?`；每手风险约 ${st.per_hand} 元`:""}`;
-  return `<span class="stop-cell" title="${esc(tip)}">${fmt(st.price,digits)}<i>${st.pct.toFixed(1)}%</i></span>`;
+const stopCell = bk => {
+  const plan = bk && bk.plan;
+  if(!plan) return '<span class="lvl lvl--none" title="当前周期无 Brooks 计划，没有结构止损">等信号棒</span>';
+  const digits = plan.stop >= 1000 ? 0 : (plan.stop >= 100 ? 1 : 2);
+  const riskPct = Math.abs(plan.entry - plan.stop) / plan.entry * 100;
+  const tip = `${plan.name} ${plan.status}｜触发 ${plan.entry} / 止损 ${plan.stop} / 目标 ${plan.target} / ${plan.rr}R`;
+  return `<span class="stop-cell${plan.status==="已触发"?" is-live":""}" title="${esc(tip)}">${fmt(plan.stop,digits)}<i>${riskPct.toFixed(1)}%</i></span>`;
 };
 /* 今日信号：只在表格行上标出来，汇总放表头，不再另起一块重复同一批信息 */
 function signalKinds(){
@@ -582,7 +584,7 @@ function renderTable(){
     const extra=al&&al.kind!==(mf&&mf.level)?`<span class="sig-flag">${esc(al.kind)}</span>`:"";
     const dayDir=((mf&&mf.states&&mf.states.day)||{}).dir;
     const spCls=(s.spread==null||!s.spread||dayDir==null)?"":(((s.spread>0)===(dayDir===1))?"sp-win":"sp-lose");
-    return `<tr data-code="${esc(x.code)}" class="${rowCls}"${al?` data-theme="${esc(al.theme)}" title="${esc(al.desc||"")}"`:""}><td><span class="name-cell">${esc(x.name)}</span>${extra}</td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${esc(bk?.market||"—")}</td><td class="pa-grade" data-grade="${bk?.grade||''}" title="${esc(bk?bk.asof+" · "+bk.note:"")}">${bk?esc(bk.grade+" · "+bk.tag):(s.local_retry?"待重新构建":"样本不足")}</td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${periodCell(s.dots_hourly,s.vol_hourly,h1Leg)}</td><td class="sig-cell">${periodCell(s.dots_daily,s.vol_daily,dayLeg)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td class="sig-cell">${rsiCell(s)}</td><td>${num(s.signal_close)}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td>${stopCell(mf)}</td><td class="${cls(s.spread)} ${spCls}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="17" class="empty">没有匹配的品种</td></tr>`;
+    return `<tr data-code="${esc(x.code)}" class="${rowCls}"${al?` data-theme="${esc(al.theme)}" title="${esc(al.desc||"")}"`:""}><td><span class="name-cell">${esc(x.name)}</span>${extra}</td><td><span class="code-cell">${esc(s.contract||x.symbol)}</span></td><td>${esc(bk?.market||"—")}</td><td class="pa-grade" data-grade="${bk?.grade||''}" title="${esc(bk?bk.asof+" · "+bk.note:"")}">${bk?esc(bk.grade+" · "+bk.tag):(s.local_retry?"待重新构建":"样本不足")}</td><td>${s.cross_days==null?"—":s.cross_days+"天前"}</td><td class="sig-cell">${cells(s.dots_min30,s.vol_min30)}</td><td class="sig-cell">${periodCell(s.dots_hourly,s.vol_hourly,h1Leg)}</td><td class="sig-cell">${periodCell(s.dots_daily,s.vol_daily,dayLeg)}</td><td class="sig-cell">${cells(s.dots_weekly,s.vol_weekly)}</td><td class="sig-cell">${rsiCell(s)}</td><td>${num(s.signal_close)}</td><td>${fmt(x.close,x.close>1000?0:2)}</td><td>${stopCell(bk)}</td><td class="${cls(s.spread)} ${spCls}">${s.spread==null?"—":(s.spread>0?"+":"")+num(s.spread)}</td><td>${fmt(s.avg_volume21,0)}</td><td>${s.volume_oi_ratio==null?"—":fmt(s.volume_oi_ratio,2)}</td><td><button class="vp-btn" data-vp="${esc(x.code)}" title="查看成交量与持仓量分析">量价</button></td></tr>`;}).join("")||`<tr><td colspan="17" class="empty">没有匹配的品种</td></tr>`;
   document.querySelectorAll("[data-vp]").forEach(b=>b.onclick=e=>{e.stopPropagation();openVp(b.dataset.vp);});
   document.querySelectorAll("#heatBody tr[data-code]").forEach(tr=>tr.onclick=()=>{state.selected=tr.dataset.code;renderTable();renderDetail();openDrawer(tr.dataset.code);});
 }
@@ -712,7 +714,7 @@ function completedTrendPips(bars, limit = 3, gridTopPx = 0){
   return segs.slice(-limit);
 }
 
-// ATR(6)：口径与后端止损一致——最近 6 根 TR 简单均值，TR=max(高低差, |高-前收|, |低-前收|)
+// ATR(6)：与后端 Brooks 口径一致——最近 6 根 TR 简单均值，TR=max(高低差, |高-前收|, |低-前收|)
 function atr6(bars){
   if(!bars || bars.length < 7) return null;
   const trs = [];
@@ -1075,7 +1077,6 @@ function mfSection(x){
     <table class="vp-table mf-table"><tbody>${row("m30","30分")}${row("h60","1小时")}${row("day","日线")}${row("week","周线")}</tbody></table>
     <div class="mf-line"><b>判断</b>${esc(m.verdict||"—")}</div>
     <div class="mf-line"><b>作废</b>${esc(m.invalid||"—")}</div>
-    ${m.stop?`<div class="mf-line"><b>止损</b>${fmt(m.stop.price, m.stop.price>=1000?0:(m.stop.price>=100?1:2))}（${m.stop.pct.toFixed(1)}%）· 信号日 ${esc(m.stop.date)} 收盘 ${m.stop.close} ∓ ${m.stop.mult}×ATR(6) ${m.stop.atr}${m.stop.per_hand?` · 每手风险 ${m.stop.per_hand} 元`:""} · 定下即冻结</div>`:""}
     ${vpLine}
   </div>`;
 }
